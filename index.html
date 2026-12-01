@@ -3532,6 +3532,8 @@ if (typeof module !== "undefined") module.exports = { combinadas: combinadas, el
         await subir('series', ruta, await op.gzip(JSON.stringify(m.serie)), 'application/gzip');
         await q('Registrar serie', sb.from('serie').insert({ medicion_id: med.id, storage_path: 'series/' + ruta, muestras: m.muestras, paso_m: m.paso_m }));
       }
+      // c51: lo que haya que guardar con la medición todavía en borrador (la alineación de una medición cargada desde crudos)
+      if (op.antesDePublicar) await op.antesDePublicar(med.id, m);
       await q('Publicar ' + etiq, sb.from('medicion').update({ estado: 'publicada' }).eq('id', med.id));
       rep.mediciones.cargadas++;
       log('✓ ' + etiq + ': ' + filas.length + ' vanos, ' + m.anomalias.length + ' lecturas aisladas.');
@@ -4389,6 +4391,104 @@ function ubicarPasada(cd, sentido, kmInicial, ref, progresivas, opciones) {
 if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasada: ubicarPasada, ALINEAR: ALINEAR, PLANILLA: PLANILLA, leerCrudoDesviacion: leerCrudoDesviacion, serieDesviacion: serieDesviacion,
   seriesDesviacionInforme: seriesDesviacionInforme, alinearPartida: alinearPartida, controlPicos: controlPicos, curvasComparacion: curvasComparacion,
   alinearPlanilla: alinearPlanilla, corregirSerie: corregirSerie };
+</script>
+<script type="text/plain" data-vendor="../importador/crudo.js">/* ../importador/crudo.js (diferida: no se ejecuta al abrir) */
+/* Lector del crudo de desgaste del Geismar 201 (.catw.txt) — c19, 13/10/2026.
+   Sin dependencias: corre igual en Node y en el navegador, al lado de core.js.
+
+   Método (reproduce el «Datos Filtrado» del informe del procesamiento actual; verificado con las
+   dos vías de la medición 10-03-2026, 100 % de los puntos idénticos):
+   1. Por cada fila del crudo, altura residual = la menor entre «hilo 1» y «hilo 2»
+      (hay hilo 2 solo donde la cámara ve dos hilos: cambios de cantón, agujas).
+   2. Se agrupan las filas de a 11 (11 × 0,046712 m = 0,514 m) contando desde una fila de inicio.
+      Valor del bloque = mínimo de las lecturas del bloque. Bloque sin lecturas = se descarta.
+      No hay promedio ni suavizado: el mínimo se conserva.
+   3. Progresiva del bloque = km de partida ± distancia («Space [m]») de la fila central del bloque / 1000.
+      Vía ascendente suma, descendente resta. No hay re-anclaje en piquetes intermedios.
+   4. La serie se devuelve ordenada por progresiva creciente (como el informe, también en la descendente)
+      con el mismo formato que una medición del informe ({fecha, x, y}), para pasarla a procesarCampania(). */
+
+var CRUDO = {
+  bloque: 11,              // filas por punto de la serie (≈ 0,514 m)
+  paso_m: 0.046712,        // distancia entre filas del crudo (referencia; se usa «Space [m]» del archivo)
+  colSpace: /^space/i,
+  colH1: /altura residual del hilo 1/i,
+  colH2: /altura residual del hilo 2/i
+};
+
+function numCrudo(s) {
+  s = String(s).trim();
+  if (!s || /nan/i.test(s)) return NaN;
+  return parseFloat(s.replace(",", "."));
+}
+
+/* texto completo del .catw.txt → columnas que usa el desgaste */
+function leerCrudoDesgaste(texto) {
+  var lineas = texto.split(/\r?\n/);
+  var enc = lineas[0].split(";").map(function (c) { return c.trim(); });
+  function col(re) { for (var i = 0; i < enc.length; i++) if (re.test(enc[i])) return i; return -1; }
+  var cS = col(CRUDO.colSpace), c1 = col(CRUDO.colH1), c2 = col(CRUDO.colH2);
+  if (cS < 0 || c1 < 0) throw new Error("No parece un crudo de desgaste (.catw): faltan las columnas «Space [m]» o «Altura residual del hilo 1».");
+  var n = 0; for (var k = 1; k < lineas.length; k++) if (lineas[k].trim()) n++;
+  var space = new Float64Array(n), h1 = new Float64Array(n), h2 = new Float64Array(n), i = 0;
+  for (var f = 1; f < lineas.length; f++) {
+    if (!lineas[f].trim()) continue;
+    var p = lineas[f].split(";");
+    space[i] = numCrudo(p[cS]); h1[i] = numCrudo(p[c1]); h2[i] = c2 >= 0 ? numCrudo(p[c2]) : NaN; i++;
+  }
+  var con1 = 0, con2 = 0;
+  for (var j = 0; j < n; j++) { if (!isNaN(h1[j])) con1++; if (!isNaN(h2[j])) con2++; }
+  return { columnas: enc, filas: n, space: space, h1: h1, h2: h2, filasHilo1: con1, filasHilo2: con2,
+           largo_m: n ? space[n - 1] : 0 };
+}
+
+/* «Km de partida 23,48455» / «Partida Km 52,2465» → 23.48455 */
+function leerPartida(texto) {
+  var m = /(\d+[.,]\d+|\d+)/.exec(String(texto || ""));
+  return m ? parseFloat(m[1].replace(",", ".")) : null;
+}
+
+/* «202603100900_BERAZATEGUI-LA_PLATA.catw.txt» → { fecha: "2026-03-10", hora: "09:00", recorrido: "BERAZATEGUI-LA_PLATA" } */
+function datosNombreCrudo(nombre) {
+  var m = /(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})_([^.]+)/.exec(String(nombre || ""));
+  return m ? { fecha: m[1] + "-" + m[2] + "-" + m[3], hora: m[4] + ":" + m[5], recorrido: m[6] } : { fecha: null, hora: null, recorrido: null };
+}
+
+/* Progresiva de un piquete en la planilla ya leída por parsePiquetes(); si el código aparece en varias hojas,
+   se prefiere la hoja indicada. Devuelve null si no está. */
+function progresivaPiquete(P, codigo, sentido, hoja) {
+  var c = String(codigo).trim();
+  var l = P.piquetes.filter(function (p) { return p.codigo === c && p.sentido === sentido && p.progresiva != null; });
+  if (hoja) { var h = l.filter(function (p) { return p.hoja === hoja; }); if (h.length) l = h; }
+  return l.length ? { progresiva: l[0].progresiva, hoja: l[0].hoja, via: l[0].via, varias: l.length > 1 ? l : null } : null;
+}
+
+/* crudo leído + km de partida + sentido → medición con el formato del informe.
+   op: { kmPartida (obligatorio), sentido: "ASC"|"DESC", bloque: 11, filaInicio: 0, fecha, kmDesde, kmHasta } */
+function serieDesdeCrudo(cr, op) {
+  if (op.kmPartida == null || isNaN(op.kmPartida)) throw new Error("Falta el km de partida (progresiva del piquete de inicio).");
+  var W = op.bloque || CRUDO.bloque, i0 = op.filaInicio || 0, sg = op.sentido === "DESC" ? -1 : 1;
+  var x = [], y = [], filas = [];
+  for (var a = i0; a + W <= cr.filas; a += W) {
+    var m = Infinity;
+    for (var i = a; i < a + W; i++) {
+      var v1 = cr.h1[i], v2 = cr.h2[i];
+      if (!isNaN(v1) && v1 < m) m = v1;
+      if (!isNaN(v2) && v2 < m) m = v2;
+    }
+    if (m === Infinity) continue;                        // bloque sin lecturas: hueco en la serie
+    var km = op.kmPartida + sg * cr.space[a + (W >> 1)] / 1000;
+    if (op.kmDesde != null && km < op.kmDesde) continue;
+    if (op.kmHasta != null && km > op.kmHasta) continue;
+    x.push(km); y.push(m); filas.push(a);
+  }
+  if (sg < 0) { x.reverse(); y.reverse(); filas.reverse(); }
+  return { fecha: op.fecha || null, etiqueta: "crudo", columna: null, x: x, y: y, filaBloque: filas,
+           origen: { kmPartida: op.kmPartida, sentido: sg < 0 ? "DESC" : "ASC", bloque: W, filaInicio: i0, filasCrudo: cr.filas } };
+}
+
+if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDesgaste: leerCrudoDesgaste, leerPartida: leerPartida,
+  datosNombreCrudo: datosNombreCrudo, progresivaPiquete: progresivaPiquete, serieDesdeCrudo: serieDesdeCrudo };
 </script>
 <script>/* js/pantallas/sesion.js */
 /* =====================================================================
@@ -8641,7 +8741,8 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
         'Si el informe es de una fecha ya publicada (re-emitido, o la otra parte del mismo día en otro archivo, como AV-BZ y BZ-LP), la plataforma lo compara con lo publicado y te muestra qué cambia. Para reemplazarla, tildá «Reemplazar…»: la vieja queda anulada con el motivo y las lecturas ya clasificadas pasan con su firma.',
         'Tildá que revisaste y tocá «Publicar». Al final dice «todo coincide»: ya cuenta para el estado. Si se corta, volvé a publicar: sigue desde donde quedó.',
         'Los datos a confirmar (⚑) nuevos quedan en Revisión. Si cargaste algo equivocado, anulalo desde Mediciones con el motivo.',
-        'Al publicar una medición nueva sale solo un mail a todos los usuarios activos (en copia oculta) con los vanos nuevos en crítico o en alerta. Si no sale, queda pendiente y sale con la próxima publicación. Reemplazar o anular no manda mail.'],   // c30
+        'Al publicar una medición nueva sale solo un mail a todos los usuarios activos (en copia oculta) con los vanos nuevos en crítico o en alerta. Si no sale, queda pendiente y sale con la próxima publicación. Reemplazar o anular no manda mail.',   // c30
+        'Si todavía no hay informe en Excel, usá «Desde los crudos del Geismar»: elegí el .catw.txt y el .catz.txt de la pasada, el recorrido, la vía y el piquete donde arrancó el escáner (o la progresiva). La plataforma la ubica sobre los piquetes; mirá las curvas, aprobá y seguí con «Analizar» y «Publicar» como con un informe.'],   // c51
         ir: ['#/carga', 'Ir a Carga de medición'] },
       { id: 'mediciones', para: 'operador', q: '¿Cómo veo o anulo una medición?', pasos: [
         'Mediciones: lista por tramo y vía; tocá una para ver el detalle y en cuántos vanos define hoy el estado.',
@@ -10003,7 +10104,8 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
  *   - Informe re-emitido y misma vía y fecha en dos archivos (importador/reemplazo.js + script 17): si la medición ya está
  *     publicada y el informe es nuevo, se rearma con los Excel de la publicada y se compara vano por vano. Si cambia, se ofrece
  *     reemplazarla (tilde por medición); el cambio lo hace reemplazar_medicion() en una transacción, pasando las clasificaciones.
- * DESPUÉS: crudos (c28).
+ * c51 (30/11/2026): camino «desde crudos» (js/carga_crudos.js): ubica la pasada, el operador aprueba y se suma a la lista un
+ *   «informe equivalente» que sigue este mismo camino; al publicar se guarda la alineación (script 21) con la medición en borrador.
  * Librerías pesadas (SheetJS, importador) se cargan recién al entrar a esta pantalla (UI.cargarScript).
  * ===================================================================== */
 (function (global) {
@@ -10048,7 +10150,7 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
 
   async function pantalla(ctx) {
     ctx.miga([{ texto: 'Trabajo', ruta: '#/trabajo' }, { texto: 'Carga de medición' }]);
-    var S = { core: null, planilla: null, P: null, bytesPlanilla: null, archivos: [], plan: null, bytes: {}, enBase: {}, yaSubidos: {}, corriendo: false };
+    var S = { core: null, planilla: null, P: null, bytesPlanilla: null, archivos: [], plan: null, bytes: {}, enBase: {}, yaSubidos: {}, corriendo: false, crudos: {}, alineadas: [] };
 
     // ---------- 1. Planilla vigente ----------
     var estPl = h('div', { role: 'status' }, h('div', { class: 'cargando' }, 'Buscando la planilla de piquetes vigente…'));
@@ -10070,6 +10172,13 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
         h('label', { class: 'campo', for: 'cg-dir' }, 'O una carpeta entera (toma los .xlsx de adentro)', inDir)),
       listaInf, h('div', { class: 'acciones' }, btAna), msgAna);
 
+    // ---------- 2 bis. Desde los crudos (c51) ----------
+    var CC = global.CargaCrudos.tarjeta({ S: S, alAprobar: function (file, meta) {
+      S.crudos[meta.huella] = meta;
+      S.archivos = S.archivos.filter(function (x) { return x.name !== file.name; });
+      S.archivos.push(file); pintarArchivos(); invalidar();
+    } });
+
     // ---------- 3 y 4 ----------
     var resumen = h('div');
     var cardRes = UI.card('3 · Qué se va a cargar', null, resumen); cardRes.hidden = true;
@@ -10077,9 +10186,9 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
     var cardPub = UI.card('4 · Publicar', null, zonaPub); cardPub.hidden = true;
 
     ctx.el.replaceChildren(
-      UI.encabezado('Carga de medición', 'Informe de desgaste procesado → revisar → publicar'),
+      UI.encabezado('Carga de medición', 'Informe de desgaste procesado o crudos del Geismar → revisar → publicar'),
       h('p', { class: 'nota cg-intro' }, 'La plataforma lee el Excel en esta computadora, ubica cada lectura en los vanos de la planilla vigente y calcula el estado con el mínimo de todas las lecturas del vano, como en todo el histórico. Nada se escribe hasta que toques «Publicar». Lo que ya está publicado no se toca ni se duplica.'),
-      cardPl, cardInf, cardRes, cardPub);
+      cardPl, cardInf, CC.card, cardRes, cardPub);
 
     function invalidar() {
       S.plan = null; cardRes.hidden = true; cardPub.hidden = true; resumen.replaceChildren(); zonaPub.replaceChildren();
@@ -10119,7 +10228,7 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
       S.planilla = { nombre: vp.archivo, huella: vp.huella, fecha: vp.fecha, id: vp.id };
       estPl.replaceChildren(UI.mensaje('ok', 'Planilla vigente: ' + vp.archivo + ' (versión ' + vp.id + ', del ' + fF(vp.fecha) + ') · ' +
         n(P.vanos.length) + ' vanos. Las mediciones se ubican con esta planilla.'));
-      boxPl.hidden = true; revisar();
+      boxPl.hidden = true; revisar(); CC.prepararPlanilla();
     }
     (async function () {
       try {
@@ -10150,7 +10259,7 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
 
     // ---------- 3. Analizar ----------
     btAna.addEventListener('click', async function () {
-      invalidar(); btAna.disabled = true; S.corriendo = true; S.bytes = {}; S.enBase = {}; S.yaSubidos = {}; S.controles = []; S.reemplazos = []; S.desfase = {};
+      invalidar(); btAna.disabled = true; S.corriendo = true; S.alineadas = []; S.bytes = {}; S.enBase = {}; S.yaSubidos = {}; S.controles = []; S.reemplazos = []; S.desfase = {};
       var fallidos = [], repetidos = [], infs = [], hoy = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
       try {
         S.bytes[S.planilla.huella] = S.bytesPlanilla;
@@ -10185,13 +10294,21 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
           var pub = r.datos.filter(function (x) { return x.estado === 'publicada'; })[0];
           S.enBase[m.clave] = pub ? { estado: 'publicada', id: pub.id } : r.datos.length ? { estado: 'borrador' } : { estado: 'nueva' };
         }
+        // c51: una medición desde crudos entra como medición NUEVA y sola (no reemplaza una publicada ni se mezcla con otro informe)
+        plan.mediciones.forEach(function (m) {
+          var cr = (m.archivos || []).filter(function (h2) { return S.crudos[h2]; });
+          if (!cr.length) return;
+          var et = m.recorrido + ' · ' + (VIA[m.via] || m.via) + ' · ' + fF(m.fecha);
+          if (S.enBase[m.clave].estado === 'publicada') plan.errores.push(et + ': ya hay una medición publicada con esa vía y fecha. La carga desde crudos no reemplaza mediciones publicadas: sacá el informe desde crudos de la lista.');
+          else if (m.archivos.length > 1 || m.archivoPrincipal !== cr[0]) plan.errores.push(et + ': el informe desde crudos se junta con otro informe de la misma vía y fecha. Cargá uno solo.');
+        });
         var hs = infs.map(function (x) { return x.huella; });
         if (hs.length) {
           var ra = await Conexion.leer('archivo_fuente', { columnas: 'huella, nombre, subido_en', filtros: [['in', 'huella', hs]] });
           if (!ra.error) (ra.datos || []).forEach(function (a) { S.yaSubidos[a.huella] = a; });
         }
         // c37: misma vía y fecha ya publicada con un informe NUEVO → re-emitido o complemento
-        if (plan.mediciones.some(function (m) { return S.enBase[m.clave].estado === 'publicada'; })) {
+        if (!plan.errores.length && plan.mediciones.some(function (m) { return S.enBase[m.clave].estado === 'publicada'; })) {   // c51: con errores no se compara (no se va a publicar)
           msgAna.replaceChildren(h('div', { class: 'cargando' }, 'Comparando con las mediciones ya publicadas de esas fechas…'));
           var reg = {}; Object.keys(S.yaSubidos).forEach(function (k) { reg[k] = 1; });
           S.reemplazos = await global.Reemplazo.analizar({ sb: Conexion.cliente, core: S.core, CB: global.CargaBase, P: S.P, planilla: S.planilla, plan: plan, infs: infs,
@@ -10395,6 +10512,7 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
         if (nuevas.length || (cambios.length && S.plan.eventos.length)) {   // c37: con solo reemplazos, igual deja los posibles reemplazos de hilo sugeridos
           rep = await global.CargaBase.ejecutar(Conexion.cliente, S.plan, {
             core: S.core, uid: s.id, archivos: S.bytes, gzip: gzip, log: escribir,
+            antesDePublicar: async function (id, m) { if (await global.CargaCrudos.antesDePublicar(Conexion.cliente, id, m, S.crudos, escribir)) S.alineadas.push(id); },   // c51
             avance: function (fase, f, txt) { barI.style.width = Math.round((fase === 'planilla' ? f * 0.1 : 0.1 + f * (cambios.length ? 0.6 : 0.85)) * 100) + '%'; if (txt) estado.replaceChildren(h('div', { class: 'cargando' }, 'Publicando ' + txt + '… no cierres esta pestaña.')); }
           });
           escribir('Listo en ' + rep.segundos + ' s (' + rep.pedidos + ' pedidos a la base). Mediciones: ' + rep.mediciones.cargadas + ' publicadas, ' + rep.mediciones.ya_estaban + ' ya estaban, ' + rep.mediciones.rehechas + ' borradores rehechos. Posibles reemplazos de hilo nuevos: ' + rep.eventos.nuevos + '.');
@@ -10422,6 +10540,12 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
         var hechasCl = {}; cambios.forEach(function (x, i) { if (hechos[i]) hechasCl[x.clave] = x.medicion; });
         var planV = Object.assign({}, S.plan, { mediciones: S.plan.mediciones.map(function (m) { return hechasCl[m.clave] || m; }) });
         var v = await global.CargaBase.verificar(Conexion.cliente, planV, { claves: S.plan.mediciones.filter(function (m) { return S.enBase[m.clave].estado !== 'publicada' || hechasCl[m.clave]; }).map(function (m) { return m.clave; }) });
+        if (S.alineadas.length) {   // c51: cada medición desde crudos tiene su alineación guardada
+          var ral = await Conexion.leer('alineacion_medicion', { columnas: 'medicion_id', filtros: [['in', 'medicion_id', S.alineadas]] });
+          var nal = ral.error ? 0 : (ral.datos || []).length;
+          v.checks.push({ prueba: 'alineación guardada de las mediciones desde crudos', esperado: S.alineadas.length, obtenido: nal, ok: nal === S.alineadas.length });
+          v.ok = v.ok && nal === S.alineadas.length;
+        }
         if (hechos.length) {
           for (var w = 0; w < hechos.length; w++) {
             var rn = await Conexion.leer('medicion', { columnas: 'estado', filtros: [['eq', 'id', hechos[w].nueva]] }), rv = await Conexion.leer('medicion', { columnas: 'estado', filtros: [['eq', 'id', hechos[w].vieja]] });
@@ -10441,13 +10565,13 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
           var flags = S.plan.mediciones.filter(function (m) { return S.enBase[m.clave].estado !== 'publicada'; })
             .reduce(function (s, m) { return s + m.anomalias.filter(function (a) { return a.clasificacion === 'sin_revisar'; }).length; }, 0);
           estado.replaceChildren(UI.mensaje(v.ok ? 'ok' : 'error', v.ok
-            ? 'Listo: ' + UI.plural(ok.mediciones.cargadas + ok.mediciones.rehechas, 'medición publicada', 'mediciones publicadas') + (hechos.length ? ' y ' + UI.plural(hechos.length, 'reemplazada', 'reemplazadas') : '') + ', controladas contra la base. Ya cuentan para el estado de los vanos.'
+            ? 'Listo: ' + UI.plural(ok.mediciones.cargadas, 'medición publicada', 'mediciones publicadas') + (hechos.length ? ' y ' + UI.plural(hechos.length, 'reemplazada', 'reemplazadas') : '') + ', controladas contra la base. Ya cuentan para el estado de los vanos.'
             : 'Se publicó, pero el control encontró diferencias (ver abajo). Avisale a un administrador antes de seguir.'),
             h('div', { class: 'acciones cg-sig' },
               h('a', { class: 'btn sec chico', href: '#/mediciones' }, 'Ver en Mediciones'),
               flags ? h('a', { class: 'btn sec chico', href: '#/revision' }, 'Revisar ' + UI.plural(flags, 'dato a confirmar', 'datos a confirmar')) : null,
               h('a', { class: 'btn sec chico', href: '#/' }, 'Ir a Inicio')));
-          UI.toast(UI.plural(ok.mediciones.cargadas + ok.mediciones.rehechas, 'medición publicada', 'mediciones publicadas') + '.');
+          UI.toast(UI.plural(ok.mediciones.cargadas, 'medición publicada', 'mediciones publicadas') + '.');   // c51: un borrador rehecho ya cuenta en «cargadas»
         }
       } catch (e) { escribir('No se pudo controlar: ' + ((e && e.message) || e)); }
       // c30: aviso por mail de las mediciones nuevas publicadas (también si la publicación se cortó a mitad: lo publicado quedó pendiente en la base)
@@ -10460,6 +10584,355 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
   Rutas.definir('/carga', { pantalla: pantalla, titulo: 'Carga de medición', pestana: 'trabajo', requiere: 'operador' });
 })(window);
 
+</script>
+<script>/* js/carga_crudos.js */
+/* =====================================================================
+ * Carga de medición desde los crudos del Geismar (tarea c51 paso 3, 30/11/2026) — parte de #/carga
+ * Decisiones: alineacion_c51.md §5–§10, referencias_c51.md, paso3_c51.md (Sebastián, 30/10, 17/11 y 30/11/2026).
+ *
+ * Qué hace:
+ *  1. El operador elige el .catw.txt (desgaste) y el .catz.txt (altura y desviación) de UNA pasada, el recorrido y la vía,
+ *     y dónde arrancó el escáner: el piquete (de la planilla) y/o la progresiva. La fecha sale del nombre del archivo.
+ *  2. ubicarPasada() (importador/alinear.js): lleva los picos del zigzag sobre los piquetes de la planilla vigente
+ *     (corrimiento global + corrección por zona de 1 km); la referencia vigente de ese recorrido y vía controla y, si el
+ *     piquete de inicio parece mal anotado, rescata la ubicación.
+ *  3. El operador mira las curvas (desviación de la pasada contra la referencia, con los piquetes), puede corregir a mano
+ *     y aprueba. Siempre con tilde: una medición desde crudos no se aprueba sola.
+ *  4. Se arma el «informe equivalente» (decisión 30/11/2026: opción A): un .xlsx con RESUMEN + Datos Filtrado
+ *     (desgaste desde el .catw con el método vigente: bloques de 11 filas, mínimo de hilo 1 y 2, sin submuestreo) y
+ *     se suma a la lista de informes de la Carga. Desde ahí sigue el camino de siempre: controles, plan, publicación,
+ *     aviso por mail. Se sube como Excel original: planilla nueva, recarga y reemplazo lo rearman como cualquier informe.
+ *     Nombre: «Informe Desgaste desde crudos <recorrido> <vía> <dd-mm-aaaa>.xlsx».
+ *  5. Al publicar (con la medición todavía en borrador): sube la desviación de la pasada (distancia + desviación, para
+ *     poder volver a ubicarla si se corrige la planilla) a originales/crudos/<huella>.json.gz y guarda la alineación
+ *     (guardar_alineacion(), script 21). Los crudos no se suben: solo sus huellas.
+ * Pendiente: pasadas que siguen por otro tramo (secuencia de tramos). Hoy se carga el recorrido elegido; lo que cae fuera
+ * de su hoja de la planilla no se ubica (lo avisan los controles).
+ * Todo se arma con UI.h() (texto, nunca HTML con datos).
+ * ===================================================================== */
+(function (global) {
+  'use strict';
+  var h = UI.h;
+  var CRUDO_SRC = '../importador/crudo.js', ALIN_SRC = '../importador/alinear.js';
+  var VENTANA_KM = 0.4, ORD_VIA = ['V1', 'V2', 'V3', 'V4', 'ASC', 'DESC'];
+  var METODO = 'crudo.js (bloques de 11, mínimo hilo 1 y 2) + alinear.js ubicarPasada (c51)';
+
+  function poner(el, hijos) { el.replaceChildren(); [].concat(hijos).forEach(function add(c) { if (Array.isArray(c)) c.forEach(add); else if (c) el.appendChild(c); }); }
+  function esperar() { return new Promise(function (r) { setTimeout(r, 0); }); }
+  function num(v) { if (v == null) return null; var s = String(v).trim().replace(',', '.'); if (!s) return null; var x = Number(s); return isFinite(x) ? x : NaN; }
+  function signo(v, d) { return v == null ? '—' : (v > 0 ? '+' : '') + UI.num(v, d == null ? 1 : d) + ' m'; }
+  function fechaTxt(iso) { var p = String(iso).split('-'); return p[2] + '-' + p[1] + '-' + p[0]; }
+  function viaCorta(v) { return v; }
+  async function huella(datos) {
+    var buf = typeof datos === 'string' ? new TextEncoder().encode(datos) : datos;
+    var d = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(d)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+  }
+  async function gzip(texto) { var s = new Blob([texto]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
+  async function gunzip(bytes) { var s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')); return await new Response(s).text(); }
+
+  // ---------------- curvas: desviación de la pasada contra la referencia, con los piquetes ----------------
+  function dibujar(cv, serie, ref, prog, k0, k1) {
+    var dpr = global.devicePixelRatio || 1, W = cv.clientWidth || 600, H = 220;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    var ml = 44, mr = 8, mt = 8, mb = 22, w = W - ml - mr, hh = H - mt - mb;
+    function tramo(s) { var px = [], py = []; for (var i = 0; i < s.x.length; i++) if (s.x[i] >= k0 && s.x[i] <= k1) { px.push(s.x[i]); py.push(s.y[i]); } return { x: px, y: py }; }
+    var a = tramo(serie), b = ref ? tramo(ref) : { x: [], y: [] }, ys = a.y.concat(b.y);
+    var lo = Math.min.apply(null, ys.length ? ys : [-300]), hi = Math.max.apply(null, ys.length ? ys : [300]);
+    if (hi - lo < 50) { lo -= 25; hi += 25; }
+    function X(k) { return ml + (k - k0) / (k1 - k0) * w; } function Y(v) { return mt + (hi - v) / (hi - lo) * hh; }
+    g.font = '11px Roboto, sans-serif'; g.fillStyle = '#6f6f6f'; g.strokeStyle = '#dcdcdc'; g.lineWidth = 1;
+    g.strokeRect(ml, mt, w, hh);
+    g.textAlign = 'right'; [lo, (lo + hi) / 2, hi].forEach(function (v) { g.fillText(Math.round(v) + ' mm', ml - 4, Y(v) + 4); });
+    g.textAlign = 'center';
+    prog.forEach(function (p) {
+      if (p < k0 || p > k1) return;
+      g.strokeStyle = '#a9d5ea'; g.beginPath(); g.moveTo(X(p), mt); g.lineTo(X(p), mt + hh); g.stroke();
+    });
+    for (var t = Math.ceil(k0 * 10) / 10; t <= k1 + 1e-9; t += 0.1) g.fillText('km ' + t.toFixed(1).replace('.', ','), X(t), H - 6);
+    function linea(s, color, ancho) {
+      g.strokeStyle = color; g.lineWidth = ancho; g.beginPath(); var empez = false;
+      for (var i = 0; i < s.x.length; i++) { var xx = X(s.x[i]), yy = Y(s.y[i]); if (!empez || (i && s.x[i] - s.x[i - 1] > 0.002)) { g.moveTo(xx, yy); empez = true; } else g.lineTo(xx, yy); }
+      g.stroke();
+    }
+    if (b.x.length) linea(b, '#9a9a9a', 1.5);
+    linea(a, '#12384d', 1.5);
+  }
+
+  function tarjeta(op) {
+    var S = op.S, alAprobar = op.alAprobar;
+    var C = { cw: null, cz: null, archivos: {}, U: null };
+    var inF = h('input', { type: 'file', accept: '.txt', multiple: true, id: 'cc-crudos' });
+    var listaF = h('div'), msg = h('div', { role: 'status', class: 'cg-msg' });
+    var selRec = h('select', { id: 'cc-rec' }), selVia = h('select', { id: 'cc-via' }), selSent = h('select', { id: 'cc-sent' },
+      h('option', { value: 'ASC' }, 'La progresiva crece (de km menor a mayor)'), h('option', { value: 'DESC' }, 'La progresiva baja (de km mayor a menor)'));
+    var selSec = h('select', { id: 'cc-sec' }, h('option', { value: '170' }, '170 mm²'), h('option', { value: '110' }, '110 mm²'));
+    var dl = h('datalist', { id: 'cc-piqs' });
+    var inPiq = h('input', { type: 'text', id: 'cc-piq', list: 'cc-piqs', placeholder: 'Ej.: 3-17-1', autocomplete: 'off', style: 'max-width:160px' });
+    var inKm = h('input', { type: 'text', id: 'cc-km', inputmode: 'decimal', placeholder: 'Ej.: 17,004', style: 'max-width:160px' });
+    var inFecha = h('input', { type: 'date', id: 'cc-fecha', style: 'max-width:180px' });
+    var btUbicar = h('button', { class: 'btn', type: 'button', disabled: true }, 'Ubicar la medición');
+    var zonaRes = h('div');
+
+    var card = UI.card('2 bis · Desde los crudos del Geismar', '.catw + .catz',
+      h('p', { class: 'nota' }, 'Para una medición que todavía no se procesó en Excel. La plataforma ubica la pasada con los picos del zigzag sobre los piquetes de la planilla vigente, la controla con la referencia de ese recorrido y vía, y arma el informe de desgaste con el valor más bajo de cada medio metro. Los crudos se leen en esta computadora y no se suben.'),
+      h('label', { class: 'campo', for: 'cc-crudos' }, 'Crudos de UNA pasada: el .catw.txt (desgaste) y el .catz.txt (altura y desviación)', inF),
+      listaF,
+      h('div', { class: 'cg-elegir' },
+        h('label', { class: 'campo', for: 'cc-rec' }, 'Recorrido (hoja de la planilla)', selRec),
+        h('label', { class: 'campo', for: 'cc-via' }, 'Vía', selVia),
+        h('label', { class: 'campo', for: 'cc-fecha' }, 'Fecha de la medición', inFecha)),
+      h('div', { class: 'cg-elegir' },
+        h('label', { class: 'campo', for: 'cc-piq' }, 'Piquete donde arrancó el escáner', inPiq),
+        h('label', { class: 'campo', for: 'cc-km' }, 'y/o progresiva de inicio (km)', inKm),
+        h('label', { class: 'campo', for: 'cc-sent' }, 'Sentido de la medición', selSent),
+        h('label', { class: 'campo', for: 'cc-sec' }, 'Sección del hilo con que midió el equipo', selSec)),
+      dl,
+      h('p', { class: 'nota' }, 'Hace falta el piquete o la progresiva (o los dos). El piquete se elige de la planilla vigente; si cargás los dos, tienen que coincidir a menos de 15 m.'),
+      h('div', { class: 'acciones' }, btUbicar), msg, zonaRes);
+
+    // ---------- recorrido, vía, sentido y sección desde la planilla ----------
+    function hojas() { var o = {}; S.P.piquetes.forEach(function (p) { o[p.hoja] = Math.min(o[p.hoja] == null ? 1e9 : o[p.hoja], p.fila || 0); }); return Object.keys(o); }
+    function vias(rec) { var o = {}; S.P.piquetes.forEach(function (p) { if (p.hoja === rec) o[p.via] = 1; }); return ORD_VIA.filter(function (v) { return o[v]; }); }
+    function prepararPlanilla() {
+      if (!S.P || selRec.options.length) return;
+      poner(selRec, [h('option', { value: '' }, 'Elegí el recorrido…')].concat(hojas().map(function (r) { return h('option', { value: r }, r); })));
+    }
+    function alCambiarRec() {
+      poner(selVia, vias(selRec.value).map(function (v) { return h('option', { value: v }, UI.nombreVia(v)); }));
+      alCambiarVia();
+    }
+    function alCambiarVia() {
+      var rec = selRec.value, via = selVia.value, ps = S.P.piquetes.filter(function (p) { return p.hoja === rec && p.via === via && p.progresiva != null; });
+      poner(dl, ps.map(function (p) { return h('option', { value: p.codigo }); }));
+      if (ps.length) selSent.value = ps[0].sentido === 'DESC' ? 'DESC' : 'ASC';
+      var sec = {}; S.P.vanos.forEach(function (v) { if (v.hoja === rec && v.via === via && v.seccion) sec[v.seccion] = (sec[v.seccion] || 0) + 1; });
+      var m = Object.keys(sec).sort(function (a, b) { return sec[b] - sec[a]; })[0]; if (m) selSec.value = m;
+      invalidar();
+    }
+    selRec.addEventListener('change', alCambiarRec); selVia.addEventListener('change', alCambiarVia);
+    [inPiq, inKm, inFecha, selSent, selSec].forEach(function (e) { e.addEventListener('input', invalidar); e.addEventListener('change', invalidar); });
+    function invalidar() { C.U = null; zonaRes.replaceChildren(); revisar(); }
+    function revisar() { btUbicar.disabled = !(C.cw && C.cz && selRec.value && selVia.value && inFecha.value && (inPiq.value.trim() || inKm.value.trim())); }
+
+    // ---------- lectura de los crudos ----------
+    inF.addEventListener('change', async function () {
+      var fs = Array.from(inF.files); inF.value = '';
+      if (!fs.length) return;
+      prepararPlanilla();
+      try {
+        await UI.cargarScript(CRUDO_SRC, 'leerCrudoDesgaste'); await UI.cargarScript(ALIN_SRC, 'ubicarPasada');
+        for (var i = 0; i < fs.length; i++) {
+          var f = fs[i];
+          poner(msg, h('div', { class: 'cargando' }, 'Leyendo ' + f.name + ' (' + UI.num(f.size / 1048576, 0) + ' MB)…'));
+          await esperar();
+          var texto = await f.text(), enc = texto.slice(0, 600);
+          var hh = await huella(new TextEncoder().encode(texto));
+          var info = { nombre: f.name, bytes: f.size, huella: hh };
+          if (/Altura residual del hilo 1/i.test(enc)) { C.cw = global.leerCrudoDesgaste(texto); C.archivos.catw = info; }
+          else if (/Descentramiento del hilo de con/i.test(enc)) { C.cz = global.leerCrudoDesviacion(texto); C.archivos.catz = info; }
+          else throw new Error(f.name + ' no es un crudo del Geismar (.catw con «Altura residual del hilo 1» o .catz con «Descentramiento del hilo de contacto»).');
+          texto = null;
+        }
+        var errores = [];
+        if (C.cw && C.cz) {
+          var dl2 = Math.abs(C.cw.largo_m - C.cz.largo_m);
+          if (dl2 > Math.max(50, 0.01 * C.cw.largo_m)) errores.push('El .catw mide ' + UI.num(C.cw.largo_m / 1000, 2) + ' km y el .catz ' + UI.num(C.cz.largo_m / 1000, 2) + ' km: no son de la misma pasada.');
+          var dw = global.datosNombreCrudo(C.archivos.catw.nombre), dz = global.datosNombreCrudo(C.archivos.catz.nombre);
+          if (dw.fecha && dz.fecha && (dw.fecha !== dz.fecha || dw.hora !== dz.hora)) errores.push('Los nombres de los dos archivos tienen otra fecha u hora (' + dw.fecha + ' ' + dw.hora + ' y ' + dz.fecha + ' ' + dz.hora + '): ¿son de la misma pasada?');
+          if (!inFecha.value && dw.fecha) inFecha.value = dw.fecha;
+        }
+        if (errores.length) { C.cw = C.cz = null; C.archivos = {}; throw new Error(errores.join(' ')); }
+        poner(msg, null);
+      } catch (e) { poner(msg, UI.mensaje('error', (e && e.message) || String(e))); }
+      pintarArchivos(); invalidar();
+    });
+    function pintarArchivos() {
+      var it = [];
+      if (C.archivos.catw) it.push(h('li', null, 'Desgaste: ', h('span', { class: 'mono' }, C.archivos.catw.nombre), ' · ' + UI.num(C.cw.largo_m / 1000, 2) + ' km · ' + C.cw.filas.toLocaleString('es-AR') + ' filas'));
+      if (C.archivos.catz) it.push(h('li', null, 'Altura y desviación: ', h('span', { class: 'mono' }, C.archivos.catz.nombre), ' · ' + UI.num(C.cz.largo_m / 1000, 2) + ' km'));
+      if (!it.length) { listaF.replaceChildren(h('p', { class: 'nota' }, 'Todavía no elegiste los crudos.')); return; }
+      if (!(C.cw && C.cz)) it.push(h('li', { class: 'nota' }, 'Falta el ' + (C.cw ? '.catz.txt' : '.catw.txt') + ' de la misma pasada.'));
+      var q = h('button', { class: 'btn lnk', type: 'button' }, 'Quitar los crudos');
+      q.addEventListener('click', function () { C.cw = C.cz = null; C.archivos = {}; pintarArchivos(); invalidar(); });
+      poner(listaF, [h('ul', { class: 'cg-lista cg-files' }, it), q]);
+    }
+    pintarArchivos();
+
+    // ---------- ubicar ----------
+    btUbicar.addEventListener('click', async function () {
+      invalidar(); btUbicar.disabled = true;
+      try {
+        var rec = selRec.value, via = selVia.value, sent = selSent.value, piq = inPiq.value.trim().replace(/\s+/g, ''), km = num(inKm.value);
+        var hoy = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        if (inFecha.value > hoy) throw new Error('La fecha de la medición es posterior a hoy.');
+        if (inFecha.value < '2024-01-01') throw new Error('Se trabaja con mediciones desde 2024 (decisión del 26/10/2026).');
+        if (km !== null && isNaN(km)) throw new Error('La progresiva de inicio no es un número (usá coma o punto para los decimales).');
+        var ps = S.P.piquetes.filter(function (p) { return p.hoja === rec && p.via === via && p.progresiva != null; });
+        var prog = ps.map(function (p) { return p.progresiva; }), kmIni = km, pq = null;
+        if (piq) {
+          pq = ps.filter(function (p) { return p.codigo === piq; })[0];
+          if (!pq) throw new Error('El piquete ' + piq + ' no está en ' + rec + ' · ' + UI.nombreVia(via) + ' de la planilla vigente. Elegilo de la lista.');
+          if (km !== null && Math.abs(km - pq.progresiva) > 0.015) throw new Error('El piquete ' + piq + ' está en el km ' + UI.num(pq.progresiva, 3) + ' y la progresiva cargada es ' + UI.num(km, 3) + ': difieren más de 15 m (un vano). Revisá cuál de los dos está mal.');
+          kmIni = pq.progresiva;
+        } else {
+          var lo = Math.min.apply(null, prog), hi = Math.max.apply(null, prog);
+          if (km < lo - 0.1 || km > hi + 0.1) throw new Error('La progresiva ' + UI.num(km, 3) + ' está fuera de ' + rec + ' · ' + UI.nombreVia(via) + ' (km ' + UI.num(lo, 3) + ' a ' + UI.num(hi, 3) + ').');
+        }
+        poner(msg, h('div', { class: 'cargando' }, 'Buscando la referencia de ' + rec + ' · ' + UI.nombreVia(via) + '…'));
+        var ref = null, refFila = null;
+        var rr = await Conexion.leer('referencia_alineacion', { columnas: 'id, fecha, storage_path, huella_serie', filtros: [['eq', 'recorrido', rec], ['eq', 'via', via], ['eq', 'vigente', true]] });
+        if (rr.error) throw new Error('No se pudo leer la referencia: ' + rr.error);
+        refFila = (rr.datos || [])[0] || null;
+        if (refFila) {
+          var d = await Conexion.cliente.storage.from('referencias').download(refFila.huella_serie + '.json.gz');
+          if (d.error || !d.data) throw new Error('No se pudo bajar la serie de la referencia del ' + UI.fecha(refFila.fecha) + '.');
+          var js = JSON.parse(await gunzip(new Uint8Array(await d.data.arrayBuffer())));
+          ref = { x: Float64Array.from(js.x), y: Float64Array.from(js.y) };
+        }
+        poner(msg, h('div', { class: 'cargando' }, 'Ubicando la pasada sobre los piquetes…'));
+        await esperar();
+        var U = global.ubicarPasada(C.cz, sent, kmIni, ref, prog);
+        if (!U.ok) throw new Error('No se pudo ubicar la pasada. ' + U.avisos.join(' '));
+        C.U = { U: U, rec: rec, via: via, sent: sent, piq: pq ? pq.codigo : null, km: km, kmIni: kmIni, prog: prog, ref: ref, refFila: refFila,
+                fecha: inFecha.value, seccion: +selSec.value, extra: 0 };
+        poner(msg, null);
+        mostrar();
+      } catch (e) { poner(msg, UI.mensaje('error', (e && e.message) || String(e))); }
+      revisar();
+    });
+
+    // ---------- resultado, curvas, ajuste a mano y aprobación ----------
+    function correccion() { var U = C.U.U; return { global_m: +(U.correccion.global_m + C.U.extra).toFixed(1), zonas: U.correccion.zonas }; }
+    function kmPartida() { return +(C.U.U.kmPartidaBase - correccion().global_m / 1000).toFixed(5); }
+    function corrDesdeInicio() { return +((C.U.kmIni - kmPartida()) * 1000).toFixed(1); }
+    function serieDesv() { return global.corregirSerie(global.serieDesviacion(C.cz, C.U.U.kmPartidaBase, C.U.sent), correccion()); }
+    function dentro(serie) {
+      var cp = global.controlPicos(serie, C.U.prog, { picoAviso_m: 99 });
+      return { piquetes: cp.piquetes, mediana_m: cp.mediana_m, dentro_3m: cp.detalle.length ? Math.round(cp.detalle.filter(function (q) { return Math.abs(q.d_m) <= 3; }).length / cp.detalle.length * 100) : 0 };
+    }
+    function mostrar() {
+      var X = C.U, U = X.U, D = U.planilla, B = U.referencia, serie = serieDesv(), ctl = dentro(serie);
+      var lo = serie.x[0], hi = serie.x[serie.x.length - 1];
+      var ventana = { k0: Math.max(lo, X.kmIni - 0.05) };
+      var cv = h('canvas', { class: 'cc-curvas', 'aria-label': 'Desviación de la pasada (azul) y de la referencia (gris), con los piquetes (líneas celestes)', role: 'img', style: 'width:100%;height:220px;display:block' });
+      var lblV = h('span', { class: 'nota' });
+      function redibujar() {
+        ventana.k0 = Math.min(Math.max(ventana.k0, lo), Math.max(lo, hi - VENTANA_KM));
+        dibujar(cv, serie, X.ref, X.prog, ventana.k0, ventana.k0 + VENTANA_KM);
+        lblV.textContent = 'km ' + UI.num(ventana.k0, 3) + ' – ' + UI.num(ventana.k0 + VENTANA_KM, 3);
+      }
+      var bA = h('button', { class: 'btn chico sec', type: 'button', 'aria-label': 'Ventana anterior' }, '◀'), bS = h('button', { class: 'btn chico sec', type: 'button', 'aria-label': 'Ventana siguiente' }, '▶');
+      var inIr = h('input', { type: 'text', inputmode: 'decimal', placeholder: 'Ir al km…', id: 'cc-ir', style: 'max-width:120px' });
+      bA.addEventListener('click', function () { ventana.k0 -= VENTANA_KM * 0.8; redibujar(); });
+      bS.addEventListener('click', function () { ventana.k0 += VENTANA_KM * 0.8; redibujar(); });
+      inIr.addEventListener('change', function () { var k = num(inIr.value); if (k != null && !isNaN(k)) { ventana.k0 = k - VENTANA_KM / 2; redibujar(); } });
+      var peores = (D.control && D.control.ventanas || []).filter(function (v) { return Math.abs(v.mediana_m) > 3; });
+      var inExtra = h('input', { type: 'text', inputmode: 'decimal', id: 'cc-extra', value: X.extra ? String(X.extra).replace('.', ',') : '', placeholder: '0', style: 'max-width:100px' });
+      var bExtra = h('button', { class: 'btn chico sec', type: 'button' }, 'Aplicar');
+      bExtra.addEventListener('click', function () {
+        var v = num(inExtra.value); if (v === null) v = 0;
+        if (isNaN(v) || Math.abs(v) > 30) { UI.toast('El ajuste a mano va de −30 a +30 m.'); return; }
+        X.extra = v; mostrar();
+      });
+      var chk = h('input', { type: 'checkbox', id: 'cc-ok' }), bAprobar = h('button', { class: 'btn', type: 'button', disabled: true }, 'Aprobar y sumar a la carga');
+      var msgA = h('div', { role: 'status', class: 'cg-msg' });
+      chk.addEventListener('change', function () { bAprobar.disabled = !chk.checked; });
+      var corr = corrDesdeInicio(), demasiado = Math.abs(corr) > 100;
+      var avisos = U.avisos.slice();
+      if (X.extra) avisos.push('Ajuste a mano: ' + signo(X.extra) + ' sobre lo que calculó la plataforma.');
+      if (demasiado) avisos.unshift('La ubicación quedó a ' + signo(corr) + ' del inicio cargado: más de 100 m. Revisá el piquete o la progresiva de inicio.');
+      poner(zonaRes, h('div', { class: 'cc-res' },
+        h('div', { class: 'kpis' },
+          h('div', { class: 'kpi' }, h('small', null, 'Corrimiento desde el inicio'), h('b', null, signo(corr)), h('span', { class: 'kd' }, 'km de partida ' + UI.num(kmPartida(), 5))),
+          h('div', { class: 'kpi' + (ctl.dentro_3m < 40 ? ' alerta' : '') }, h('small', null, 'Picos sobre piquetes'), h('b', null, ctl.dentro_3m + ' %'), h('span', { class: 'kd' }, 'a ≤ 3 m (antes ' + (D.control ? D.control.dentro_antes : '—') + ' %) · ' + ctl.piquetes + ' piquetes')),
+          h('div', { class: 'kpi' }, h('small', null, 'Corrección por zona'), h('b', null, D.tramos && D.tramos.length ? UI.plural(D.tramos.length, 'zona') : 'ninguna'),
+            h('span', { class: 'kd' }, (D.tramos || []).slice(0, 3).map(function (t) { return 'km ' + UI.num(t.km_desde, 1) + '–' + UI.num(t.km_hasta, 1) + ' ' + signo(t.correccion_m); }).join(' · '))),
+          h('div', { class: 'kpi' + (!B ? ' alerta' : '') }, h('small', null, 'Referencia'), h('b', null, X.refFila ? UI.fecha(X.refFila.fecha) : 'sin referencia'),
+            h('span', { class: 'kd' }, B && B.ok ? 'r ' + UI.num(B.r, 2) + (B.dif_con_planilla_m != null ? ' · difiere ' + signo(B.dif_con_planilla_m) : '') : (B ? 'no alineó' : 'solo planilla')))),
+        U.rescate ? UI.mensaje('error', 'El piquete de inicio parece mal anotado: la ubicación la dio la referencia. Confirmá dónde arrancó el escáner antes de aprobar.') : null,
+        avisos.length ? h('ul', { class: 'cg-lista' }, avisos.map(function (a) { return h('li', null, a); })) : UI.mensaje('ok', 'Los picos caen sobre los piquetes y la referencia coincide.'),
+        h('div', { class: 'cc-nav', style: 'display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 6px' }, bA, ' ', lblV, ' ', bS, ' ', inIr,
+          peores.length ? h('span', { class: 'nota' }, ' · Zonas a mirar: ' + peores.slice(0, 4).map(function (v) { return 'km ' + v.km_desde + '–' + v.km_hasta; }).join(', ')) : null),
+        cv,
+        h('p', { class: 'nota' }, 'Azul: la pasada ya ubicada. Gris: la referencia' + (X.refFila ? ' del ' + UI.fecha(X.refFila.fecha) : ' (no hay)') + '. Líneas celestes: los piquetes de la planilla. Bien ubicada, los picos del zigzag caen sobre las líneas y las dos curvas se superponen.'),
+        h('div', { class: 'cg-elegir' }, h('label', { class: 'campo', for: 'cc-extra' }, 'Ajuste a mano (m, + mueve la pasada a km mayor)', inExtra), h('div', { class: 'acciones' }, bExtra)),
+        h('label', { class: 'cg-check', for: 'cc-ok' }, chk, ' Miré las curvas: la pasada está bien ubicada sobre los piquetes.'),
+        h('div', { class: 'acciones' }, bAprobar), msgA));
+      if (demasiado) { chk.disabled = true; }
+      requestAnimationFrame(redibujar);
+      bAprobar.addEventListener('click', async function () {
+        bAprobar.disabled = true; chk.disabled = true;
+        try { await aprobar(avisos, ctl); poner(msgA, UI.mensaje('ok', 'Listo: el informe se sumó a la lista de la carga (arriba). Tocá «Analizar» para ver qué se va a publicar.')); }
+        catch (e) { poner(msgA, UI.mensaje('error', (e && e.message) || String(e))); bAprobar.disabled = false; chk.disabled = false; }
+      });
+    }
+
+    async function aprobar(avisos, ctl) {
+      var X = C.U, U = X.U, cr = correccion();
+      // desgaste desde el .catw con el km de partida base y la misma corrección (global + zonas)
+      var s0 = global.serieDesdeCrudo(C.cw, { kmPartida: U.kmPartidaBase, sentido: X.sent, fecha: X.fecha });
+      var s = global.corregirSerie({ x: s0.x, y: s0.y }, cr);
+      if (s.x.length < 100) throw new Error('El .catw casi no tiene lecturas de desgaste.');
+      var ft = fechaTxt(X.fecha), via = X.via;
+      var tituloVia = /^V[1-4]$/.test(via) ? 'Vía ' + via.slice(1) : via === 'ASC' ? 'Vía Ascendente' : 'Vía Descendente';
+      var titulo = 'Informe Desgaste LC ' + X.rec + ' ' + tituloVia + ' (desde crudos)';
+      var nombre = 'Informe Desgaste desde crudos ' + X.rec + ' ' + via + ' ' + ft + '.xlsx';
+      var res = [[titulo, null, 'Sección'], [null, null, X.seccion],
+        ['Generado por la plataforma desde los crudos del Geismar (c51): no es un informe del procesamiento de datos.'],
+        ['Desgaste: ' + C.archivos.catw.nombre + ' (huella ' + C.archivos.catw.huella.slice(0, 16) + '…). Desviación: ' + C.archivos.catz.nombre + ' (huella ' + C.archivos.catz.huella.slice(0, 16) + '…).'],
+        ['Inicio: ' + (X.piq ? 'piquete ' + X.piq + ' (km ' + UI.num(X.kmIni, 5) + ')' : 'progresiva ' + UI.num(X.kmIni, 5)) + '. Km de partida aprobado: ' + UI.num(kmPartida(), 5) +
+         ' (corrimiento ' + signo(corrDesdeInicio()) + (X.extra ? ', con ajuste a mano ' + signo(X.extra) : '') + '). Corrección por zona: ' + ((U.planilla.tramos || []).length ? U.planilla.tramos.map(function (t) { return 'km ' + t.km_desde + '–' + t.km_hasta + ' ' + t.correccion_m + ' m'; }).join('; ') : 'ninguna') + '.'],
+        ['Referencia de control: ' + (X.refFila ? X.refFila.fecha : 'ninguna') + '. Método: ' + METODO + '. Sección ' + X.seccion + ' mm².']];
+      var df = [['Prog [Km]', 'Ø LC ' + ft]];
+      for (var i = 0; i < s.x.length; i++) df.push([+s.x[i].toFixed(6), +(+s.y[i]).toFixed(3)]);
+      var wb = global.XLSX.utils.book_new();
+      global.XLSX.utils.book_append_sheet(wb, global.XLSX.utils.aoa_to_sheet(res), 'RESUMEN');
+      global.XLSX.utils.book_append_sheet(wb, global.XLSX.utils.aoa_to_sheet(df), 'Datos Filtrado');
+      var bytes = new Uint8Array(global.XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true }));
+      var hx = await huella(bytes);
+      // desviación de la pasada SIN ubicar (distancia + desviación): con ella se puede volver a ubicar si se corrige la planilla
+      var desv = { formato: 'desviacion_crudo', version: 1, catz: C.archivos.catz, sentido: X.sent, km_partida_base: U.kmPartidaBase,
+                   space: Array.from(C.cz.space, function (v) { return +v.toFixed(3); }), desv: Array.from(C.cz.desv, function (v) { return +(+v).toFixed(1); }) };
+      var tDesv = JSON.stringify(desv), hDesv = await huella(tDesv), gzDesv = await gzip(tDesv);
+      var B = U.referencia;
+      var meta = {
+        nombre: nombre, huella: hx, recorrido: X.rec, via: via, fecha: X.fecha, desvGz: gzDesv, desvHuella: hDesv,
+        alineacion: {
+          referencia_id: X.refFila ? X.refFila.id : null, piquete_inicio: X.piq, km_inicio: X.km,
+          km_partida_auto: U.kmPartida, km_partida: kmPartida(), corrimiento_m: corrDesdeInicio(),
+          zonas: cr.zonas, tramos_zona: U.planilla.tramos || [],
+          control_planilla: { dentro_antes: U.planilla.control ? U.planilla.control.dentro_antes : null, dentro_despues: ctl.dentro_3m, mediana_despues_m: ctl.mediana_m, piquetes: ctl.piquetes,
+                              sentido: X.sent, seccion: X.seccion, global_m: cr.global_m, ajuste_m: X.extra, km_partida_base: U.kmPartidaBase },
+          control_referencia: B ? { referencia_fecha: X.refFila.fecha, ok: !!B.ok, r: B.r || null, ventana: B.ventana || null, corrimiento_m: B.corrimiento_m, dif_con_planilla_m: B.dif_con_planilla_m == null ? null : B.dif_con_planilla_m } : null,
+          rescate: !!U.rescate, ajustado_a_mano: !!X.extra, avisos: avisos, largo_m: +C.cw.largo_m.toFixed(1),
+          crudo_catw: { nombre: C.archivos.catw.nombre, huella: C.archivos.catw.huella, bytes: C.archivos.catw.bytes, filas: C.cw.filas },
+          crudo_catz: { nombre: C.archivos.catz.nombre, huella: C.archivos.catz.huella, bytes: C.archivos.catz.bytes, desviacion: 'originales/crudos/' + hDesv + '.json.gz', desviacion_huella: hDesv },
+          metodo: METODO
+        }
+      };
+      alAprobar(new File([bytes], nombre, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), meta);
+    }
+
+    return { card: card, prepararPlanilla: prepararPlanilla };
+  }
+
+  /* Al publicar (carga_base.ejecutar, con la medición en borrador): sube la desviación y guarda la alineación. */
+  async function antesDePublicar(sb, medicionId, m, crudos, log) {
+    var meta = crudos[m.archivoPrincipal];
+    if (!meta) return false;
+    var ruta = meta.alineacion.crudo_catz.desviacion.replace(/^originales\//, '');
+    var up = await sb.storage.from('originales').upload(ruta, meta.desvGz, { contentType: 'application/gzip', upsert: false });
+    if (up.error && !(String(up.error.statusCode || '') === '409' || /exist|duplicate/i.test(up.error.message || ''))) throw new Error('Subir la desviación de la pasada: ' + (up.error.message || up.error));
+    var r = await sb.rpc('guardar_alineacion', { p_medicion: medicionId, p: meta.alineacion });
+    if (r.error) throw new Error('Guardar la alineación: ' + (r.error.message || r.error));
+    if (log) log('Alineación guardada (medición N° ' + medicionId + ', corrimiento ' + meta.alineacion.corrimiento_m + ' m' + (meta.alineacion.piquete_inicio ? ', inicio ' + meta.alineacion.piquete_inicio : '') + ').');
+    return true;
+  }
+
+  global.CargaCrudos = { tarjeta: tarjeta, antesDePublicar: antesDePublicar };
+})(window);
 </script>
 <script>/* js/pantallas/administracion.js */
 /* =====================================================================
@@ -10486,11 +10959,12 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
     evento_hilo: 'Intervenciones', pedido_verificacion: 'Pedidos', descarte_lectura: 'Alarmas descartadas', perfil: 'Usuarios', umbral: 'Umbrales',
     version_piquetes: 'Planilla', limite_tramo: 'Límites de tramos', cambio_seccion: 'Cambio de sección',
     zona_sin_lectura: 'Zonas sin lectura', aviso: 'Avisos',
-    referencia_alineacion: 'Referencias de alineación', alineacion_medicion: 'Alineación de mediciones'   // c51
+    referencia_alineacion: 'Referencias de alineación', alineacion_medicion: 'Alineación de mediciones',   // c51
+    aviso_mail: 'Aviso por mail', aviso_publicacion: 'Aviso por mail'   // c30 (descripción agregada en c51)
   };
   var GRUPOS = [
     { k: '', t: 'Todo' },
-    { k: 'mediciones', t: 'Mediciones y Excel', tablas: ['medicion', 'archivo_fuente', 'alineacion_medicion'] },
+    { k: 'mediciones', t: 'Mediciones y Excel', tablas: ['medicion', 'archivo_fuente', 'alineacion_medicion', 'aviso_publicacion', 'aviso_mail'] },
     { k: 'revision', t: 'Revisión de lecturas', tablas: ['anomalia'] },
     { k: 'campo', t: 'En campo (calibre, intervenciones, pedidos)', tablas: ['verificacion', 'evento_hilo', 'pedido_verificacion', 'descarte_lectura'] },
     { k: 'usuarios', t: 'Usuarios', tablas: ['perfil'] },
@@ -10685,6 +11159,14 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
       case 'USUARIO_REINICIA_CLAVE': return 'Reinició la contraseña de ' + (d.mail || quien(a.registro, N) || '') + '.';
       case 'USUARIO_ACTIVA': return 'Activó al usuario ' + (d.mail || quien(a.registro, N) || '') + '.';
       case 'USUARIO_DESACTIVA': return 'Dio de baja (desactivó) al usuario ' + (d.mail || quien(a.registro, N) || '') + '.';
+      case 'AVISO_MAIL_PRUEBA':   // c30 (descripción en c51)
+        return 'Mandó un mail de prueba a ' + (d.para || '') + (d.cco ? ' (con ' + UI.plural(d.cco, 'usuario', 'usuarios') + ' en copia oculta)' : '') +
+          (d.ok === false ? ': no salió' + (d.error ? ' — ' + d.error : '') : ': salió') + '.';
+      case 'AVISO_MAIL_PUBLICACION':
+        var ms = Array.isArray(d.mediciones) ? d.mediciones : [];
+        return 'Aviso por mail de ' + (ms.length === 1 ? 'la medición N° ' + ms[0] : UI.plural(ms.length, 'medición', 'mediciones') + ' (N° ' + ms.join(', ') + ')') +
+          (d.ok === false ? ': no salió' + (d.error ? ' — ' + d.error : '') + '. Queda pendiente para la próxima publicación.'
+            : ': enviado a ' + UI.plural(d.destinatarios || 0, 'usuario activo', 'usuarios activos') + ' en copia oculta' + (d.error ? ' (' + d.error + ')' : '') + '.');
     }
     var op = a.accion, t = a.tabla;
     if (t === 'medicion') {
@@ -11854,7 +12336,7 @@ if (typeof module !== "undefined") module.exports = { UBICAR: UBICAR, ubicarPasa
  * ===================================================================== */
 (function (global) {
   'use strict';
-  var VERSION = { id: 'V1.010', tarea: 'c51', fecha: '17/11/2026', publicado: '2026-11-17T22:00' };
+  var VERSION = { id: 'V1.011', tarea: 'c51', fecha: '01/12/2026', publicado: '2026-12-01T12:00' };
   global.APP_VERSION = VERSION;
 
   var CADA_MS = 30 * 60 * 1000;
