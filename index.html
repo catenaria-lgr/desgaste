@@ -9053,6 +9053,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * c04 (10/10/2026): Revisión ya existe (revision.js): acá solo queda su tarjeta, con el contador.
  * c06 (20/10/2026): Carga de medición ya existe (carga.js).
  * El permiso real lo decide la base (RLS), no estas pantallas.
+ * c70 (30/11/2026): la tarjeta «Uso de la plataforma» la ve solo quien figura en uso_lector (script 25: puede_ver_uso()).
+ *   Sin el script 25 (la función no existe) la ven todos los administradores, como hasta la V1.011.
  * ===================================================================== */
 (function () {
   'use strict';
@@ -9068,18 +9070,28 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     { ruta: 'admin/umbrales', titulo: 'Umbrales', tarea: 'c11', texto: 'Nominal, alerta y límite vigentes por sección, con su historial. Solo lectura.', hecha: true },
     { ruta: 'admin/planilla', titulo: 'Planilla de piquetes', tarea: 'c11 · c17', texto: 'Versiones, códigos que cambiaron, límites de los tramos y planilla original. Solo lectura.', hecha: true },
     { ruta: 'admin/auditoria', titulo: 'Auditoría', tarea: 'c11', texto: 'Quién hizo qué y cuándo, con filtros y exportación a Excel. Solo lectura.', hecha: true },
-    { ruta: 'admin/uso', titulo: 'Uso de la plataforma', tarea: 'c64', texto: 'Días de uso por usuario, por perfil y por semana, y pantallas más usadas. Solo lectura.', hecha: true },   // c64: uso.js
+    { ruta: 'admin/uso', titulo: 'Uso de la plataforma', tarea: 'c64', texto: 'Días de uso por usuario, por perfil y por semana, y pantallas más usadas. Solo lectura.', hecha: true, soloUso: true },   // c64: uso.js · c70: solo quien ve el uso
     { ruta: 'admin/referencias', titulo: 'Referencias de alineación', tarea: 'c51', texto: 'La medición de control de cada recorrido y vía para ubicar las mediciones que se cargan desde los crudos.', hecha: true }   // c51: referencias.js
   ];
 
+  var verUso = { id: null, v: null };   // c70: ¿esta sesión ve el uso? (se pregunta una vez por usuario)
+  async function puedeVerUso(ctx) {
+    var id = ctx.sesion && ctx.sesion.id;
+    if (verUso.id === id && verUso.v != null) return verUso.v;
+    var r = await Conexion.rpc('puede_ver_uso'), c = r.errorCrudo && r.errorCrudo.code;
+    var v = r.error ? (c === 'PGRST202' || c === '42883') : r.datos === true;   // sin el script 25: como antes (todos los administradores)
+    verUso = { id: id, v: v };
+    return v;
+  }
   function hub(titulo, sub, items, raiz, pestana) {
     return async function (ctx) {
       ctx.miga([{ texto: titulo }]);
       if (pestana === 'trabajo') await ctx.app.contarPendientes();
+      var uso = pestana === 'admin' ? await puedeVerUso(ctx) : false;
       if (!ctx.vigente()) return;
       var p = ctx.app.estado.pendientes, pd = ctx.app.estado.pendientesDetalle;
       ctx.el.replaceChildren(UI.encabezado(titulo, sub),
-        h('div', { class: 'grilla' }, items.map(function (it) {
+        h('div', { class: 'grilla' }, items.filter(function (it) { return !it.soloUso || uso; }).map(function (it) {
           return h('a', { class: 'acceso', href: '#/' + it.ruta },
             h('div', { class: 'tt' }, h('span', null, it.titulo), it.pendientes && p ? h('span', { class: 'chip flag' }, p + ' pendientes') : (it.hecha ? (p === 0 ? h('span', { class: 'chip' }, 'al día') : null) : h('span', { class: 'chip' }, it.tarea))),
             h('div', { class: 'td' }, it.texto),
@@ -9099,7 +9111,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     if (it.hecha) return;  // la pantalla real está en su propio archivo
     Rutas.definir('/' + it.ruta, { pantalla: hoja('Trabajo', '#/trabajo', it), titulo: it.titulo, pestana: 'trabajo', requiere: 'operador' });
   });
-  Rutas.definir('/admin', { pantalla: hub('Administración', 'Usuarios, umbrales, planilla de piquetes, auditoría, uso de la plataforma y referencias de alineación', ADMIN, 'Administración', 'admin'), titulo: 'Administración', pestana: 'admin', requiere: 'admin' });
+  Rutas.definir('/admin', { pantalla: hub('Administración', 'Usuarios, umbrales, planilla de piquetes, auditoría y referencias de alineación', ADMIN, 'Administración', 'admin'), titulo: 'Administración', pestana: 'admin', requiere: 'admin' });
   ADMIN.forEach(function (it) {
     if (it.hecha) return;  // Usuarios: usuarios.js · Umbrales, Planilla y Auditoría: administracion.js (c11, 26/10/2026)
     Rutas.definir('/' + it.ruta, { pantalla: hoja('Administración', '#/admin', it), titulo: it.titulo, pestana: 'admin', requiere: 'admin' });
@@ -10960,14 +10972,15 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     version_piquetes: 'Planilla', limite_tramo: 'Límites de tramos', cambio_seccion: 'Cambio de sección',
     zona_sin_lectura: 'Zonas sin lectura', aviso: 'Avisos',
     referencia_alineacion: 'Referencias de alineación', alineacion_medicion: 'Alineación de mediciones',   // c51
-    aviso_mail: 'Aviso por mail', aviso_publicacion: 'Aviso por mail'   // c30 (descripción agregada en c51)
+    aviso_mail: 'Aviso por mail', aviso_publicacion: 'Aviso por mail',   // c30 (descripción agregada en c51)
+    uso_lector: 'Uso de la plataforma'   // c70
   };
   var GRUPOS = [
     { k: '', t: 'Todo' },
     { k: 'mediciones', t: 'Mediciones y Excel', tablas: ['medicion', 'archivo_fuente', 'alineacion_medicion', 'aviso_publicacion', 'aviso_mail'] },
     { k: 'revision', t: 'Revisión de lecturas', tablas: ['anomalia'] },
     { k: 'campo', t: 'En campo (calibre, intervenciones, pedidos)', tablas: ['verificacion', 'evento_hilo', 'pedido_verificacion', 'descarte_lectura'] },
-    { k: 'usuarios', t: 'Usuarios', tablas: ['perfil'] },
+    { k: 'usuarios', t: 'Usuarios', tablas: ['perfil', 'uso_lector'] },
     { k: 'config', t: 'Configuración (umbrales, planilla, límites, zonas, avisos, referencias)', tablas: ['umbral', 'version_piquetes', 'limite_tramo', 'cambio_seccion', 'zona_sin_lectura', 'aviso', 'referencia_alineacion'] }
   ];
   var CLASIF = { sin_revisar: 'sin revisar', dato_erroneo: 'dato erróneo', real: 'real', verificada_campo: 'verificada en campo' };
@@ -11162,6 +11175,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       case 'AVISO_MAIL_PRUEBA':   // c30 (descripción en c51)
         return 'Mandó un mail de prueba a ' + (d.para || '') + (d.cco ? ' (con ' + UI.plural(d.cco, 'usuario', 'usuarios') + ' en copia oculta)' : '') +
           (d.ok === false ? ': no salió' + (d.error ? ' — ' + d.error : '') : ': salió') + '.';
+      case 'USO_LECTOR':   // c70, script 25
+        return 'El uso de la plataforma lo ve solo ' + (d.nombre || quien(a.registro, N) || '') + (d.mail ? ' (' + d.mail + ')' : '') + '. Se asignó con el script 25.';
       case 'AVISO_MAIL_PUBLICACION':
         var ms = Array.isArray(d.mediciones) ? d.mediciones : [];
         return 'Aviso por mail de ' + (ms.length === 1 ? 'la medición N° ' + ms[0] : UI.plural(ms.length, 'medición', 'mediciones') + ' (N° ' + ms.join(', ') + ')') +
@@ -11401,6 +11416,9 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * - «Último ingreso» (Usuarios) es el inicio de sesión de Supabase: con la sesión abierta en el navegador
  *   puede quedar viejo aunque la persona use la plataforma todos los días. Acá se ve el uso real.
  * - Lee todo de uso_resumen() (script 22), que rechaza a quien no sea administrador.
+ * - c70 (30/11/2026, Sebastián): lo ve UNA sola persona (uso_lector, script 25); a los demás administradores
+ *   la base les rechaza uso_resumen() (42501) y la pantalla dice «Sin permiso». «Pantallas más usadas» suma
+ *   cuántas aperturas fueron de cada perfil (para saber qué usa cada uno al desarrollar la plataforma).
  * - Sin aviso en la Ayuda (decisión de Sebastián, 15/11/2026).
  * Todo se arma con UI.h() (texto, nunca HTML con datos de la base).
  * ===================================================================== */
@@ -11443,6 +11461,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       var c = r.errorCrudo && r.errorCrudo.code;
       ctx.el.replaceChildren(UI.encabezado(titulo, sub), UI.mensaje('error', c === 'PGRST202' || c === '42883'
         ? 'Falta correr en la base el script 22 (uso de la plataforma). Hasta entonces no se registra ni se muestra el uso.'
+        : c === '42501' ? 'Sin permiso: el uso de la plataforma lo ve solo la persona que tiene asignada esa vista.'
         : r.error));
       return;
     }
@@ -11528,11 +11547,13 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       })))) : h('p', { class: 'nota' }, 'Sin uso registrado en las últimas 12 semanas.');
 
     // --- pantallas más usadas ------------------------------------------
-    var P = R.pantallas || [];
+    var P = R.pantallas || [], conPerfil = P.length && P[0].por_perfil;   // por_perfil: script 25 (c70)
     var tPantallas = P.length ? h('div', { class: 'tabla-cont' }, h('table', { class: 'tabla' },
-      h('thead', null, h('tr', null, h('th', null, 'Pantalla'), h('th', { class: 'num' }, 'Veces abierta'), h('th', { class: 'num' }, 'Usuarios'))),
+      h('thead', null, h('tr', null, h('th', null, 'Pantalla'), h('th', { class: 'num' }, 'Veces abierta'), h('th', { class: 'num' }, 'Usuarios'),
+        conPerfil ? ORDEN_PERFIL.map(function (k) { return h('th', { class: 'num', title: 'Veces que la abrieron usuarios con perfil ' + PERFIL[k] }, PERFIL[k]); }) : null)),
       h('tbody', null, P.map(function (p) {
-        return h('tr', null, h('td', null, p.pantalla), h('td', { class: 'num', 'data-l': 'Veces abierta ' }, String(p.vistas)), h('td', { class: 'num', 'data-l': 'Usuarios ' }, String(p.usuarios)));
+        return h('tr', null, h('td', null, p.pantalla), h('td', { class: 'num', 'data-l': 'Veces abierta ' }, String(p.vistas)), h('td', { class: 'num', 'data-l': 'Usuarios ' }, String(p.usuarios)),
+          conPerfil ? ORDEN_PERFIL.map(function (k) { var n = p.por_perfil[k] || 0; return h('td', { class: 'num', 'data-l': PERFIL[k] + ' ' }, n ? String(n) : h('span', { class: 'nota' }, '—')); }) : null);
       })))) : h('p', { class: 'nota' }, 'Sin uso registrado en los últimos 30 días.');
 
     ctx.el.replaceChildren(
@@ -11554,7 +11575,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       UI.card('Por semana y perfil', 'últimas 12 semanas', tSemanas,
         nota('Usuarios distintos que usaron la plataforma esa semana (de lunes a domingo) y cuántos días de uso sumaron entre todos.')),
       UI.card('Pantallas más usadas', 'últimos 30 días', tPantallas,
-        nota('Cuántas veces se abrió cada tipo de pantalla y cuántas personas distintas la usaron.')));
+        nota('Cuántas veces se abrió cada tipo de pantalla y cuántas personas distintas la usaron' + (conPerfil ? ', y de qué perfil eran (en «Administrador» entra tu propio uso).' : '.'))));
   }
 
   Rutas.definir('/admin/uso', { pantalla: pantalla, titulo: 'Uso de la plataforma', pestana: 'admin', requiere: 'admin' });
@@ -12336,7 +12357,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * ===================================================================== */
 (function (global) {
   'use strict';
-  var VERSION = { id: 'V1.011', tarea: 'c51', fecha: '01/12/2026', publicado: '2026-12-01T12:00' };
+  var VERSION = { id: 'V1.012', tarea: 'c70', fecha: '01/12/2026', publicado: '2026-12-01T13:00' };
   global.APP_VERSION = VERSION;
 
   var CADA_MS = 30 * 60 * 1000;
