@@ -315,6 +315,8 @@ table.tabla { width: 100%; border-collapse: collapse; font-size: 14px; }
 .vida-bar i.vida-alerta { background: var(--alerta-fuerte); }
 .vida-bar i.vida-critico { background: var(--crit); }
 .chip.vig { background: var(--celeste); color: var(--celeste-ink); }
+.chip.crudos { background: #fff3d6; color: #6b4a00; }   /* c72 */
+.rd-aviso.crudos { background: #fffaf0; }
 .tabla tr.fila-vig td { background: #f3f9fc; }
 .tabla td.planilla { font-size: 12.5px; color: var(--muted); max-width: 220px; white-space: normal; overflow-wrap: anywhere; }
 ul.avisos li.viejo { border-left-color: #3d4b63; background: #eef1f6; }
@@ -1930,7 +1932,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       //      Sin el 16 se sigue como en c38 (TN como punto, sin transición de la planilla).
       Conexion.leerTodo('marca', { columnas: 'id, recorrido, via, km, km_hasta, piquete_desde, piquete_hasta, tipo, texto', filtros: [['eq', 'version_id', ver], ['in', 'tipo', ['estacion', 'zona_neutra', 'seccion', 'canton']]] })
         .then(function (x) { return !x.error ? x : Conexion.leerTodo('marca', { columnas: 'id, recorrido, via, km, tipo, texto', filtros: [['eq', 'version_id', ver], ['in', 'tipo', ['estacion', 'zona_neutra']]] }); }),
-      Conexion.leerTodo('medicion', { columnas: 'id, recorrido, via, fecha, etiqueta, seccion, tramos, km_inicio, km_fin, version_piquetes_id, serie(storage_path)', filtros: [['eq', 'estado', 'publicada']] }),
+      Conexion.leerTodo('medicion', { columnas: 'id, recorrido, via, fecha, etiqueta, seccion, tramos, km_inicio, km_fin, version_piquetes_id, observaciones, serie(storage_path)', filtros: [['eq', 'estado', 'publicada']] }),
       Conexion.leerTodo('zona_sin_lectura', {}),
       // c29: lecturas de calibre de las verificaciones vigentes (puntos en el gráfico). Si el script 08 no está, se sigue sin ellas.
       Conexion.leerTodo('verificacion_lectura', { columnas: 'id, verificacion_id, km, valor_mm, piquete, m, verificacion!inner(recorrido, via, fecha, estado)', filtros: [['eq', 'verificacion.estado', 'vigente']] })
@@ -1988,6 +1990,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     rs[3].datos.forEach(function (m) {
       var s = Array.isArray(m.serie) ? m.serie[0] : m.serie;
       m.storage_path = s ? s.storage_path : null; m.ki = +m.km_inicio; m.kf = +m.km_fin; M.MED[m.id] = m;
+      m.crudos = /Fuentes?: [^.]*desde crudos/i.test(m.observaciones || '');   // c72: cargada desde crudos, en validación
     });
     rs[4].datos.forEach(function (z) { M.ZON[z.id] = z; });
     rs[5].datos.forEach(function (l) {   // c29: lecturas de calibre por hoja y vía, ordenadas por km
@@ -2167,6 +2170,17 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function transicionesEn(M, rec, via, a, b) { return ((M.TRANS || {})[rec + '|' + via] || []).filter(function (p) { return p.b >= a - 1e-6 && p.km <= b + 1e-6; }); }
   function seccionesEn(M, rec, via, a, b) { return ((M.CSEC || {})[rec + '|' + via] || []).filter(function (p) { return (p.b != null ? p.b : p.km) >= a - 1e-6 && (p.a != null ? p.a : p.km) <= b + 1e-6; }); }
   // c39: límites del tramo t en una hoja y vía (o null si el script 11 no está)
+  // c73: ¿el tramo de km [a, b] está entero dentro de los límites de algún tramo de esa hoja y vía? Sin límites cargados, sí.
+  function enLimites(M, rec, via, a, b) {
+    var L = (M && M.LIM || {})[rec + '|' + via];
+    if (!L || !L.length) return true;
+    return L.some(function (l) { return +a >= l.a - 0.0005 && +b <= l.b + 0.0005; });
+  }
+  // c72: mediciones cargadas desde crudos entre las que definen el estado de estos vanos
+  function crudosEn(M, vs) {
+    var o = {}; vs.forEach(function (v) { (v.mediciones || []).forEach(function (id) { var m = M.MED[id]; if (m && m.crudos) o[id] = m; }); });
+    return Object.keys(o).map(function (k) { return o[k]; });
+  }
   function limiteDe(M, rec, via, t) { return ((M.LIM || {})[rec + '|' + via] || []).filter(function (l) { return l.tramo === t; })[0] || null; }
   // c18: avisos de operador vigentes que tocan alguno de los vanos (misma hoja; vía del vano o «todas»), por km
   function avisosEn(M, vs) {
@@ -2177,7 +2191,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   function calibreEn(M, rec, via, a, b) { return (M.CAL[rec + '|' + via] || []).filter(function (p) { return p.km >= a - 1e-6 && p.km <= b + 1e-6; }); }
 
   global.Modelo = {
-    cargar: cargar, calibreEn: calibreEn, avisosEn: avisosEn, limiteDe: limiteDe, neutrosEn: neutrosEn, transicionesEn: transicionesEn, seccionesEn: seccionesEn, filtrarEstado: filtrarEstado, limpiar: limpiar, parciales: parciales, minEnVano: minEnVano, nivel: nivel,
+    cargar: cargar, calibreEn: calibreEn, avisosEn: avisosEn, limiteDe: limiteDe, enLimites: enLimites, crudosEn: crudosEn, neutrosEn: neutrosEn, transicionesEn: transicionesEn, seccionesEn: seccionesEn, filtrarEstado: filtrarEstado, limpiar: limpiar, parciales: parciales, minEnVano: minEnVano, nivel: nivel,
     viasTramo: viasTramo, vanosTV: vanosTV, segmentos: segmentos, segDeVano: segDeVano, nombreSeg: nombreSeg, cantonesDe: cantonesDe,
     vanosCanton: vanosCanton, segsDeVanos: segsDeVanos, resumen: resumen, secDe: secDe, secTxt: secTxt, medsZona: medsZona, estacionesEn: estacionesEn,
     rutaTramo: rutaTramo, rutaSeg: rutaSeg, rutaCanton: rutaCanton, rutaCantonDeVano: rutaCantonDeVano,
@@ -4807,8 +4821,31 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   void inicio;
   Rutas.definir('/informes', { pantalla: simple('Informes', 'c12', 'Tramo, vía, período y contenido; PDF y Excel con formato institucional. Desde c23, el informe de vano o cantón (con texto para mail e impresión) se pide desde cada cantón y cada vano; los listados y la consulta por piquetes se exportan a Excel.'), titulo: 'Informes', pestana: 'informes' });
 
+  // c73 (decisión 53, 14/12/2026): lo que está fuera de los límites de los tramos no aparece en ninguna pantalla.
+  function fueraDeLimites(ctx, nombre, via) {
+    ctx.titulo('Fuera de los límites del tramo');
+    ctx.miga([{ texto: UI.nombreVia(via) }, { texto: nombre }]);
+    ctx.el.replaceChildren(
+      UI.encabezado(nombre, UI.nombreVia(via)),
+      UI.card(null, null, h('p', null, 'Este vano está fuera de los límites de los tramos (cuadro de estación o unión entre tramos). La plataforma muestra solo la vía principal: ',
+        'fuera de los límites, el control del hilo lo hace cada base y el dato lo guarda el jefe de base.'),
+        h('div', { class: 'acciones', style: 'margin-top:14px' }, h('a', { class: 'btn', href: '#/' }, 'Volver a Inicio'),
+          h('a', { class: 'btn sec', href: '#/piquetes' }, 'Buscar por piquete'))));
+  }
+  // c72 (decisión 12): medición cargada desde los crudos del Geismar, en validación. Se reconoce por la fuente que la carga
+  // anota en las observaciones («Fuente: Informe Desgaste desde crudos …»), que puede leer cualquier perfil.
+  var RX_CRUDOS = /Fuentes?: [^.]*desde crudos/i;
+  var TEXTO_CRUDOS = 'Cargada desde los crudos del Geismar (en validación). El estado y las alertas valen igual.';
+  function desdeCrudos(m) { return !!(m && (m.crudos || RX_CRUDOS.test(m.observaciones || ''))); }
+  function chipCrudos() { return h('span', { class: 'chip crudos', title: TEXTO_CRUDOS }, 'desde crudos · en validación'); }
+  function avisoCrudos(fechas) {
+    return h('div', { class: 'rd-aviso crudos', style: 'margin-top:8px' }, h('b', null, 'Desde crudos, en validación' + (fechas ? ' (' + fechas + ')' : '') + ': '),
+      'la medición se cargó desde los crudos del Geismar con el procesamiento de la plataforma. El estado y las alertas valen igual.');
+  }
+
   global.Pantallas = { noEncontrada: noEncontrada, sinPermiso: sinPermiso, sinPlanilla: sinPlanilla, errorBase: errorBase,
-                       tramoYVia: tramoYVia, subtituloTramo: subtituloTramo, migaTramo: migaTramo };
+                       tramoYVia: tramoYVia, subtituloTramo: subtituloTramo, migaTramo: migaTramo,
+                       fueraDeLimites: fueraDeLimites, desdeCrudos: desdeCrudos, chipCrudos: chipCrudos, avisoCrudos: avisoCrudos, TEXTO_CRUDOS: TEXTO_CRUDOS };
 })(window);
 
 
@@ -5187,6 +5224,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     b.push(UI.card('Entre estaciones', UI.plural(segs.length, 'interestación', 'interestaciones') + ' · elegí una para ver sus cantones',
       tabla([{ t: 'Entre' }, { t: 'Piquetes' }, { t: 'Progresiva' }, { t: 'km', n: 1 }, { t: 'Cantones', n: 1 }, { t: 'Vanos', n: 1 }, { t: 'Peor' }, { t: 'Altura mínima' }, { t: 'A atender' }, { t: 'Medido el' }, { t: 'Sin medición válida' }], filas),
       tec && segs.some(function (s) { return s.A.sinMarca || s.B.sinMarca; }) ? h('p', { class: 'nota' }, '* Extremo del tramo sin marca de estación en la planilla: se usa el nombre del tramo o el fin de la planilla, con la progresiva del primer o último vano.') : null));
+    var crT = Mo.crudosEn(M, vs);   // c72: parte del tramo con el estado de una medición cargada desde crudos
+    if (crT.length) b.push(Pantallas.avisoCrudos(crT.map(function (m) { return UI.fecha(m.fecha); }).join(', ')));
     if (tec) b.push(bloqueMedicionesTramo(M, meds, vs));   // s42: «Mediciones que pasaron» solo operadores y administradores
     ctx.el.replaceChildren.apply(ctx.el, b);
   }
@@ -5194,7 +5233,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     if (!meds.length) return null;
     var ids = {}; vs.forEach(function (v) { (v.mediciones || []).forEach(function (m) { ids[m] = (ids[m] || 0) + 1; }); });
     return UI.card('Mediciones que pasaron', UI.plural(meds.length, 'medición', 'mediciones'), tabla([{ t: 'Fecha' }, { t: 'Progresiva' }, { t: 'Define el estado de', n: 1 }], meds.map(function (m) {
-      return fila(Rutas.hacia('medicion', m.id), [td(h('a', { href: Rutas.hacia('medicion', m.id) }, UI.fecha(m.fecha) + (m.etiqueta ? ' ' + m.etiqueta : ''))), td(km(m.ki) + ' – ' + nf(m.kf, 3), 'nw'), td(ids[m.id] ? UI.plural(ids[m.id], 'vano') : '—', 'n')]);
+      return fila(Rutas.hacia('medicion', m.id), [td([h('a', { href: Rutas.hacia('medicion', m.id) }, UI.fecha(m.fecha) + (m.etiqueta ? ' ' + m.etiqueta : '')), m.crudos ? [' ', Pantallas.chipCrudos()] : null]), td(km(m.ki) + ' – ' + nf(m.kf, 3), 'nw'), td(ids[m.id] ? UI.plural(ids[m.id], 'vano') : '—', 'n')]);
     })), h('p', { class: 'nota' }, '«Define el estado de»: en cuántos vanos de este tramo y vía es la última medición con dato. El detalle de cada medición, su Excel original y la anulación están en Mediciones.'));
   }
 
@@ -5441,6 +5480,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     if (cand.length > 1) cand = cand.filter(function (v) { return v.tramo === Number(String(cod).split('-')[0]); });
     var v = cand[0];
     if (!v) return Pantallas.noEncontrada(ctx, 'En la planilla vigente no hay un vano que arranque en el piquete ' + cod + ' (' + UI.nombreVia(via) + ')' + (hasta ? ' y llegue a ' + hasta : '') + '.');
+    if (v.fuera) return Pantallas.fueraDeLimites(ctx, 'Vano ' + v.piquete_desde + ' → ' + v.piquete_hasta, v.via);   // c73
     var s = Mo.segDeVano(M, v), back = T().rutaVano(v);
     ctx.miga([migaTramo(v.tramo, v.via), migaSeg(s), { texto: v.cnum == null ? 'Sin cantón' : 'Cantón ' + v.cnum, ruta: Mo.rutaCantonDeVano(M, v) }, { texto: 'Vano ' + pqs(v.piquete_desde, v.piquete_hasta), ruta: back }, { texto: 'Informe' }]);
     ctx.titulo('Informe · Vano ' + v.piquete_desde);
@@ -5484,7 +5524,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
           esVano ? null : [h('dt', null, 'Estado'), h('dd', null, estChip(r.peor), r.min ? ' · mínimo ' + mm(r.min.val) + ' mm en ' + r.min.piquete_desde + ' (' + UI.fecha(r.min.fecha_dato) + ')' : '')],   // s42: estado del cantón en una línea
           h('dt', null, 'Sección del hilo'), h('dd', null, Mo.secTxt(vs))),
         esVano ? h('h3', null, 'Estado actual') : null,   // s42 (15/10): el informe de cantón no lleva «Estado vigente»
-        esVano ? bloqueEstadoInf(M, v, LEC[v.vano_id]) : null];
+        esVano ? bloqueEstadoInf(M, v, LEC[v.vano_id]) : null,
+        (function () { var cr = Mo.crudosEn(M, vs); return cr.length ? Pantallas.avisoCrudos(cr.map(function (m) { return UI.fecha(m.fecha); }).join(', ')) : null; })()];   // c72
       var av = esVano ? avisosVanoInf(M, v) : avisosVanos(M, vs, conSesion() ? null : 'consulta'); if (av) hijos.push(h('h3', null, 'Avisos'), av);
       hijos.push(h('h3', null, 'Curva'), curvaInf);
       // s42 (15/10): el informe de vano termina en la curva (sin historial ni pie)
@@ -5607,7 +5648,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     recs.forEach(function (r) {
       pedidos.push(Conexion.leerTodo('marca', { columnas: 'id, km, tipo, texto', orden: ['km'], filtros: [['eq', 'version_id', versionId], ['eq', 'recorrido', r.recorrido], ['eq', 'via', via],
         ['in', 'tipo', ['estacion', 'zona_neutra', 'seccionamiento']], ['gte', 'km', r.desde - 0.3], ['lte', 'km', r.hasta + 0.3]] }));
-      pedidos.push(Conexion.leer('medicion', { columnas: 'id, recorrido, via, fecha, etiqueta, seccion, km_inicio, km_fin, version_piquetes_id, serie(storage_path)', orden: ['fecha', false],
+      pedidos.push(Conexion.leer('medicion', { columnas: 'id, recorrido, via, fecha, etiqueta, seccion, km_inicio, km_fin, version_piquetes_id, observaciones, serie(storage_path)', orden: ['fecha', false],
         filtros: [['eq', 'recorrido', r.recorrido], ['eq', 'via', via], ['eq', 'estado', 'publicada'], ['lt', 'km_inicio', r.hasta], ['gt', 'km_fin', r.desde]] }));
       // Todas las estaciones de la hoja: referencia de la estación anterior y siguiente cuando quedan fuera de la curva (c03)
       pedidos.push(Conexion.leer('marca', { columnas: 'km, texto', orden: ['km'], filtros: [['eq', 'version_id', versionId], ['eq', 'recorrido', r.recorrido], ['eq', 'via', via], ['eq', 'tipo', 'estacion']] }));
@@ -6257,6 +6298,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     // si no se pudo leer, se pide la zona a v_estado_vano como antes.
     var Mr = await Modelo.cargar(ref), ev;
     if (!ctx.vigente()) return;
+    if (Mr.M && Mr.M.VID[vn.id] && Mr.M.VID[vn.id].fuera) return Pantallas.fueraDeLimites(ctx, 'Vano ' + nombre, via);   // c73: fuera de los límites no aparece
     if (Mr.M && Mr.M.VID[vn.id]) ev = { datos: Mr.M.RV[vn.recorrido + '|' + via].filter(function (x) { return x.ki >= +vn.km_inicio - 0.6 && x.ki <= +vn.km_inicio + 0.6; }) };
     else {
       ev = await Conexion.leerTodo('v_estado_vano', { orden: ['km_inicio'],
@@ -6433,6 +6475,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       cuerpo = [
         h('div', { class: 'valor-vig' }, h('b', null, UI.mm(e.valor_mm)), ' ', UI.chipEstado(e.estado), e.revisar ? [' ', UI.chipFlag()] : null, tec && e.lectura_descartada ? [' ', h('span', { class: 'chip desc' }, 'lectura descartada')] : null),
         h('div', { class: 'nota' }, e.fuente === 'calibre' ? 'Verificado con calibre el ' : 'Medido el ', h('b', { class: 'nw' }, UI.fecha(e.fecha_dato)), ' (' + hace(e.antiguedad_dias) + ')', tec && e.km_min != null ? ' · mínimo en ' + UI.km(e.km_min) : '',
+          e.fuente !== 'calibre' && (e.mediciones || []).some(function (id) { return Pantallas.desdeCrudos(meds[id]); }) ? [' ', Pantallas.chipCrudos()] : null,   // c72
           tec && e.fuente !== 'calibre' ? [' · ', (e.mediciones || []).map(function (id, k) { var m = meds[id]; return [k ? ', ' : '', h('a', { href: Rutas.hacia('medicion', id) }, 'medición ' + (m ? T().etiquetaMed(m) : id))]; })] : null),
         e.fuente === 'calibre' ? h('div', { class: 'rd-aviso', style: 'margin-top:8px' }, h('b', null, 'Estado según la verificación en campo con calibre '), h('a', { href: '#/campo/verificacion/' + e.verificacion_id }, 'N° ' + e.verificacion_id),
           ' (' + UI.plural(+e.lecturas_calibre || 0, 'lectura') + '). Último dato del Geismar: ' + (e.valor_geismar_mm != null ? UI.mm(e.valor_geismar_mm) + ' (' + ((UI.ESTADO[e.estado_geismar] || {}).t || '—') + ') el ' + UI.fecha(e.fecha_geismar) : 'sin medición válida') +
@@ -6509,6 +6552,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       var notas = [];
       if (vig.indexOf(l.medicion_id) >= 0) notas.push(h('span', { class: 'chip vig', title: 'Esta medición define el estado actual del vano' }, 'define el estado'));
       if (l.revisar) notas.push(UI.chipFlag());
+      if (Pantallas.desdeCrudos(m)) notas.push(Pantallas.chipCrudos());   // c72
       if (tec && l.usa_sin_caidas) notas.push(h('span', { class: 'chip desc', title: 'Se tomó el mínimo sin la lectura aislada clasificada como dato erróneo' }, 'lectura descartada'));
       if (parciales[l.medicion_id]) {
         var tp = textoParcial(parciales[l.medicion_id], perfil);
@@ -7547,7 +7591,19 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   }
 
   // Lecturas de una medición: vista (publicada) o tabla (anulada / borrador)
+  // c73: los vanos fuera de los límites de los tramos no se muestran (los de una planilla vieja, que el modelo no tiene, quedan)
+  async function fueraIds() {
+    var ref = await App.ref(); if (ref.error) return {};
+    var Mr = await Modelo.cargar(ref), o = {}; if (!Mr.M) return o;
+    Mr.M.TODOS.forEach(function (v) { if (v.fuera) o[v.vano_id] = 1; });
+    return o;
+  }
   async function lecturasDe(m, columnasVista) {
+    var F = await fueraIds(), r = await lecturasDe0(m, columnasVista);
+    if (!r.error && r.datos) r.datos = r.datos.filter(function (l) { return !F[l.vano_id]; });
+    return r;
+  }
+  async function lecturasDe0(m, columnasVista) {
     if (m.estado === 'publicada') return Conexion.leerTodo('v_lectura_vano', { columnas: columnasVista, filtros: [['eq', 'medicion_id', m.id]], orden: ['vano_id'] });
     var r = await Conexion.leerTodo('resultado_vano', { columnas: 'vano_id, estado, revisar, min_mm, km_min, prom_mm, cobertura, vida_consumida, min_sin_caidas_mm', filtros: [['eq', 'medicion_id', m.id]], orden: ['vano_id'] });
     if (r.error) return r;
@@ -7603,7 +7659,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     if (f.tramo) filtros.push(['contains', 'tramos', [f.tramo]]);
     if (f.via) filtros.push(['eq', 'via', f.via]);
     if (f.estado !== 'todas') filtros.push(['eq', 'estado', f.estado]);
-    var r = await Conexion.leerTodo('medicion', { columnas: 'id, recorrido, via, fecha, etiqueta, seccion, tramos, km_inicio, km_fin, estado, version, motivo_anulacion, anulo_en', filtros: filtros, orden: ['fecha', false] });
+    var r = await Conexion.leerTodo('medicion', { columnas: 'id, recorrido, via, fecha, etiqueta, seccion, tramos, km_inicio, km_fin, estado, version, motivo_anulacion, anulo_en, observaciones', filtros: filtros, orden: ['fecha', false] });
     var cuentas = await Conexion.leer('medicion', { columnas: 'id', contar: true, limite: 1, filtros: [['eq', 'estado', 'anulada']] });
     if (!ctx.vigente()) return;
     if (r.error) return Pantallas.errorBase(ctx, r.error);
@@ -7625,7 +7681,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       var c = { con: td('Vanos con dato', h('span', { class: 'nota' }, '…'), 'num'), crit: td('Críticos', '', 'num'), al: td('Alerta', '', 'num'), fl: td('A confirmar', '', 'num'), min: td('Mínimo', '', 'num') };
       celdas[m.id] = c;
       return h('tr', { class: m.estado !== 'publicada' ? 'fila-anulada' : null },
-        td('Fecha', h('a', { href: Rutas.hacia('medicion', m.id) }, etiqueta(m))),
+        td('Fecha', [h('a', { href: Rutas.hacia('medicion', m.id) }, etiqueta(m)), Pantallas.desdeCrudos(m) ? [' ', Pantallas.chipCrudos()] : null]),   // c72
         td('Vía', UI.nombreVia(m.via)),
         td('Tramos', (m.tramos || []).join(', ') || '—'),
         td('Hoja', h('span', { class: 'nota' }, m.recorrido)),
@@ -7693,6 +7749,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     if (!ctx.vigente()) return;
     var err = primero(rs); if (err) return Pantallas.errorBase(ctx, err);
     var lect = rs[0].datos, anoms = rs[1].datos, eventos = rs[2].datos, reemplazos = rs[5].datos, archivo = rs[6].datos[0] || null;
+    var enLect = {}; lect.forEach(function (l) { enLect[l.vano_id] = 1; });
+    anoms = anoms.filter(function (a) { return !a.vano_id || enLect[a.vano_id]; });   // c73: sin las lecturas aisladas de afuera
     m.publico_nombre = rs[3].datos; m.anulo_nombre = rs[4].datos;
     // Ubicación y estado vigente de hoy de esos vanos
     var ids = lect.map(function (l) { return l.vano_id; });
@@ -7714,6 +7772,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         '. No cuenta para el estado de los vanos; se conserva para el historial. Los números de abajo son los de la carga.') : null,
       m.estado === 'borrador' ? UI.mensaje('info', 'Borrador: todavía no se publicó. No cuenta para el estado ni se ve en las pantallas de consulta. Quedó a medias una carga: se completa volviendo a cargar el mismo informe desde Trabajo → Carga de medición.') : null,
       otraPlanilla ? UI.mensaje('info', 'Ubicada con una planilla que ya no es la vigente: no aparece en las pantallas de consulta hasta reubicarla (c17).') : null,
+      Pantallas.desdeCrudos(m) ? Pantallas.avisoCrudos() : null,   // c72
       bloqueResumen(m, k, vigEn, vanos.length, porVano, perfil),
       bloqueDatos(m, archivo, reemplazos, op),
       bloquePorTramo(lect, porVano),
@@ -7955,9 +8014,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     vigentes: { t: '⚑ Datos a confirmar que definen el estado hoy', d: 'sin revisar, en la medición que hoy define el estado del vano (son los que la jefatura ve en «Para verificar en campo»)' },
     pendientes: { t: 'Todas sin revisar', d: 'incluye mediciones anteriores (historial)' },
     clasificadas: { t: 'Ya clasificadas', d: 'reales y dato erróneo' },
-    todas: { t: 'Todas', d: '' },
-    fuera: { t: 'Fuera de vía principal', d: 'lecturas en cuadros de estación y uniones entre tramos (fuera de los límites de cada tramo, c39): no cuentan en los pendientes ni en la Red; se pueden clasificar igual' }
-  };
+    todas: { t: 'Todas', d: '' }
+  };   // c73: sin «Fuera de vía principal» (lo de afuera de los límites no aparece)
   var CLAS = { sin_revisar: 'Sin revisar', real: 'Real', dato_erroneo: 'Dato erróneo', verificada_campo: 'Verificada en campo' };   // c29
   var NOTAS_ERRONEO = ['Tramo neutro: sección de fibra de vidrio, sin hilo; no es desgaste.', 'Cruce de vía: el Geismar pierde la referencia.', 'Tierra o suciedad en la vía: pierde la referencia.', 'Paso a nivel.', 'Aparato de vía (cambio).'];
   var NOTAS_REAL = ['Verificado en campo: desgaste real.', 'Se repite en el mismo punto en otras mediciones.'];
@@ -7992,11 +8050,20 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   }
   function primero(rs) { return rs.map(function (r) { return r.error; }).filter(Boolean)[0] || null; }
 
-  async function leerLecturas() { return Conexion.leerTodo('v_revision_lectura', { orden: ['id'] }); }
+  async function leerLecturas() {   // c73: solo vía principal
+    var r = await Conexion.leerTodo('v_revision_lectura', { orden: ['id'] });
+    if (!r.error && r.datos) r.datos = r.datos.filter(function (x) { return x.via_principal !== false; });
+    return r;
+  }
+  // c73: reemplazos sugeridos solo dentro de los límites de los tramos
+  async function soloPrincipal(ctx, datos) {
+    var ref = await ctx.ref(); if (ref.error) return datos;
+    var Mr = await Modelo.cargar(ref); if (!Mr.M) return datos;
+    return datos.filter(function (x) { return Modelo.enLimites(Mr.M, x.recorrido, x.via, x.km_desde, x.km_hasta); });
+  }
 
   function filtrar(lect, q) {
     return lect.filter(function (r) {
-      if ((q.ver === 'fuera') !== (r.via_principal === false)) return false;   // c39: lo de afuera solo en «Fuera de vía principal»
       if (q.ver === 'vigentes' && !(r.clasificacion === 'sin_revisar' && r.define_vigente)) return false;
       if (q.ver === 'pendientes' && r.clasificacion !== 'sin_revisar') return false;
       if (q.ver === 'clasificadas' && r.clasificacion === 'sin_revisar') return false;
@@ -8044,8 +8111,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     if (!ctx.vigente()) return null;
     if (r.error) { Pantallas.errorBase(ctx, r.error); return null; }
     var q = normalizarQuery(ctx, r.datos), lista = filtrar(r.datos, q);
-    var fuera = r.datos.filter(function (x) { return x.via_principal === false; });   // c39: no cuentan
-    var lect = r.datos.filter(function (x) { return x.via_principal !== false; });
+    var lect = r.datos;   // c73: leerLecturas ya deja solo vía principal
     var sinRev = lect.filter(function (x) { return x.clasificacion === 'sin_revisar'; });
     var nAlerta = sinRev.filter(enAlerta).length;
     var nReal = lect.filter(function (x) { return x.clasificacion === 'real'; }).length, nErr = lect.filter(function (x) { return x.clasificacion === 'dato_erroneo'; }).length;
@@ -8058,8 +8124,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         kpi('Sin revisar (todas)', pend.lecturas, 'incluye mediciones anteriores', '', 'pendientes'),
         kpi('En alerta o crítico', nAlerta, 'sin revisar · se clasifican de a una', nAlerta ? 'alerta' : '', 'pendientes'),
         kpi('Reales', nReal, null, '', 'clasificadas'),
-        kpi('Dato erróneo', nErr, 'descartadas: el vano muestra un cartel', '', 'clasificadas'),
-        fuera.length ? kpi('Fuera de vía principal', fuera.filter(function (x) { return x.clasificacion === 'sin_revisar'; }).length, 'sin revisar en cuadros y uniones · no cuentan', '', 'fuera') : null),
+        kpi('Dato erróneo', nErr, 'descartadas: el vano muestra un cartel', '', 'clasificadas')),
       h('p', { class: 'nota', style: 'margin:10px 0 0' }, 'Una lectura aislada (caída brusca o punto suelto) cuenta para el estado hasta que un operador la clasifica. ',
         h('b', null, 'Real'), ': sigue contando y se quita el ⚑. ', h('b', null, 'Dato erróneo'), ': el estado se calcula sin ella, con nota obligatoria, y el vano muestra «se descartó una lectura… revisar con el personal de catenaria». ',
         'Todo se puede deshacer y queda registrado quién y cuándo.'));
@@ -8410,6 +8475,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var r = await Conexion.leer('v_revision_reemplazo', { orden: ['fecha', false] });
     if (!ctx.vigente()) return null;
     if (r.error) { Pantallas.errorBase(ctx, r.error); return null; }
+    r.datos = await soloPrincipal(ctx, r.datos);   // c73
+    if (!ctx.vigente()) return null;
     var L = r.datos.sort(function (a, b) { return (a.revision === 'sin_revisar' ? 0 : 1) - (b.revision === 'sin_revisar' ? 0 : 1) || String(b.fecha).localeCompare(String(a.fecha)) || (+a.km_desde - +b.km_desde); });
     var filas = L.map(function (x) {
       var det = '#/revision/reemplazo/' + x.id;
@@ -8441,8 +8508,10 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var rr = await Conexion.leer('v_revision_reemplazo', { orden: ['fecha', false] });
     if (!ctx.vigente()) return;
     if (rr.error) return Pantallas.errorBase(ctx, rr.error);
+    rr.datos = await soloPrincipal(ctx, rr.datos);   // c73
+    if (!ctx.vigente()) return;
     var x = rr.datos.filter(function (z) { return z.id === id; })[0];
-    if (!x) return Pantallas.noEncontrada(ctx, 'No hay un reemplazo sugerido ' + id + '.');
+    if (!x) return Pantallas.noEncontrada(ctx, 'No hay un reemplazo sugerido ' + id + ' dentro de los límites de los tramos.');
     var pend = rr.datos.filter(function (z) { return z.revision === 'sin_revisar' && z.id !== id; });
     var cab = UI.encabezado('Posible reemplazo · ' + (x.piquete_desde || '?') + ' → ' + (x.piquete_hasta || '?'),
       'Tramo ' + (x.tramos || []).join(', ') + ' · ' + UI.nombreVia(x.via) + ' · ' + UI.plural(x.n_vanos || 0, 'vano') + ' · ' + UI.km(x.km_desde) + ' a ' + UI.num(x.km_hasta, 3) + ' · visto en la medición del ' + UI.fecha(x.fecha));
@@ -8543,7 +8612,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var err = primero(rs); if (err) { Pantallas.errorBase(ctx, err); return null; }
     var meds = {}; rs[1].datos.forEach(function (m) { meds[m.id] = m; });
     var porVano = {}; r.datos.forEach(function (l) { (porVano[l.vano_id] = porVano[l.vano_id] || []).push(l); });
-    var vanos = rs[0].datos.sort(function (a, b) { return a.tramo - b.tramo || String(a.via).localeCompare(String(b.via)) || (+a.km_inicio - +b.km_inicio); });
+    var vanos = rs[0].datos.filter(function (v) { return v.via_principal !== false; })   // c73
+      .sort(function (a, b) { return a.tramo - b.tramo || String(a.via).localeCompare(String(b.via)) || (+a.km_inicio - +b.km_inicio); });
     var filas = vanos.map(function (v) {
       var L = porVano[v.vano_id] || [], secM = L.map(function (l) { return meds[l.medicion_id] ? meds[l.medicion_id].seccion : '?'; }).filter(function (s, i, a) { return a.indexOf(s) === i; });
       return h('tr', null,
@@ -8719,7 +8789,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         'El Geismar mide solo la vía principal. Cada tramo tiene un piquete de inicio y uno de fin (por ejemplo, el tramo 9 va de 9-18-17 a 9-38-29 en la vía ascendente).',
         'Lo que queda afuera son los cuadros de estación (Constitución, Temperley), las puntas (Ezeiza, Korn, Bosques, La Plata) y las uniones entre tramos: unos 360 vanos.',
         'Esos vanos no entran en la Red, los listados ni los pendientes de Revisión, y no se dibujan en el gráfico del tramo.',
-        'Si buscás uno por su piquete, igual se abre su ficha, que dice «Vía principal: No». Sus lecturas dudosas están en Revisión → «Fuera de vía principal».'],
+        'Fuera de esos límites no aparece nada en la plataforma, aunque el Geismar haya pasado por ahí: el control del hilo lo hace cada base y el dato lo guarda el jefe de base.'],
         ir: null },
       { id: 'cuenta', para: 'todos', q: '¿Cómo cambio mi contraseña o salgo?', pasos: [
         'Tocá tu nombre, arriba a la derecha (en el celular: Más → Mi cuenta).',
@@ -9173,7 +9243,9 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       var cand = M.TODOS.filter(function (v) { return v.via === via && v.piquete_desde === cod && (!hasta || v.piquete_hasta === hasta); });   // c39: también los de cuadro
       if (cand.length > 1) cand = cand.filter(function (v) { return v.tramo === Number(String(cod).split('-')[0]); });
       if (!cand[0]) { Pantallas.noEncontrada(ctx, 'En la planilla vigente no hay un vano que arranque en el piquete ' + cod + ' (' + UI.nombreVia(via || '') + ').'); return null; }
-      var v = cand[0]; foco = [v]; back = T().rutaVano(v); nom = 'Vano ' + v.piquete_desde + ' – ' + v.piquete_hasta;
+      var v = cand[0];
+      if (v.fuera) { Pantallas.fueraDeLimites(ctx, 'Vano ' + v.piquete_desde + ' → ' + v.piquete_hasta, v.via); return null; }   // c73
+      foco = [v]; back = T().rutaVano(v); nom = 'Vano ' + v.piquete_desde + ' – ' + v.piquete_hasta;
       var s = Mo.segDeVano(M, v);
       miga = [R().migaTramo(v.tramo, v.via), s ? R().migaSeg(s) : null, { texto: v.cnum == null ? 'Sin cantón' : 'Cantón ' + v.cnum, ruta: Mo.rutaCantonDeVano(M, v) }, { texto: 'Vano ' + v.piquete_desde, ruta: back }].filter(Boolean);
     } else {
@@ -9185,7 +9257,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       miga = [R().migaTramo(t, via2), seg ? R().migaSeg(seg) : null, { texto: nom, ruta: back }].filter(Boolean);
     }
     var todos = M.RV[foco[0].recorrido + '|' + foco[0].via], i0 = foco[0].i, i1 = foco[foco.length - 1].i, extra = foco.length === 1 ? 2 : 1;
-    var vs = todos.slice(Math.max(0, i0 - extra), Math.min(todos.length, i1 + extra + 1));
+    var vs = todos.slice(Math.max(0, i0 - extra), Math.min(todos.length, i1 + extra + 1)).filter(function (x) { return !x.fuera; });   // c73: los vecinos de afuera no se ofrecen
     var pqs = vs.map(function (x) { return { cod: x.piquete_desde, km: x.ki, largo: (x.kf - x.ki) * 1000, vano: x }; });
     var ult = vs[vs.length - 1]; pqs.push({ cod: ult.piquete_hasta, km: ult.kf, largo: 0, vano: null });
     miga.push({ texto: que === 'verificar' ? 'Informar verificación' : que === 'pedir' ? 'Pedir verificación' : que === 'descartar' ? 'Pedir descartar la alarma' : 'Informar intervención' });
@@ -10162,7 +10234,22 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
 
   async function pantalla(ctx) {
     ctx.miga([{ texto: 'Trabajo', ruta: '#/trabajo' }, { texto: 'Carga de medición' }]);
-    var S = { core: null, planilla: null, P: null, bytesPlanilla: null, archivos: [], plan: null, bytes: {}, enBase: {}, yaSubidos: {}, corriendo: false, crudos: {}, alineadas: [] };
+    var S = { core: null, planilla: null, P: null, bytesPlanilla: null, archivos: [], plan: null, bytes: {}, enBase: {}, yaSubidos: {}, corriendo: false, crudos: {}, alineadas: [], LIM: null };
+    // c73: el resumen muestra solo lo que está dentro de los límites de los tramos (limite_tramo, script 11); lo de afuera se guarda igual
+    async function cargarLimites() {
+      if (S.LIM) return;
+      var r = await Conexion.leerTodo('limite_tramo', { columnas: 'recorrido, via, km_desde, km_hasta' });
+      if (r.error) return;   // sin límites, se muestra todo como antes
+      S.LIM = {}; r.datos.forEach(function (l) { var k = l.recorrido + '|' + l.via; (S.LIM[k] = S.LIM[k] || []).push([+l.km_desde, +l.km_hasta]); });
+    }
+    function dentro(m, r) {   // r._km = [km inicio, km fin] del vano en la planilla (CargaBase.planificar)
+      if (!S.LIM || !r._km) return true;
+      var L = S.LIM[m.recorrido + '|' + m.via]; if (!L || !L.length) return true;
+      var a = Math.min(+r._km[0], +r._km[1]), b = Math.max(+r._km[0], +r._km[1]);
+      return L.some(function (l) { return a >= l[0] - 0.0005 && b <= l[1] + 0.0005; });
+    }
+    function rp(m) { return m.resultados.filter(function (r) { return dentro(m, r); }); }
+    function ap(m) { var k = {}; rp(m).forEach(function (r) { k[r.vano] = 1; }); return m.anomalias.filter(function (a) { return k[a.vano]; }); }
 
     // ---------- 1. Planilla vigente ----------
     var estPl = h('div', { role: 'status' }, h('div', { class: 'cargando' }, 'Buscando la planilla de piquetes vigente…'));
@@ -10294,6 +10381,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         }
         msgAna.replaceChildren(h('div', { class: 'cargando' }, 'Ubicando las lecturas en los vanos y calculando estados…'));
         await esperar();
+        await cargarLimites();   // c73
         var plan = global.CargaBase.planificar(S.core, S.P, S.planilla, infs, { origen: ORIGEN + ' Cargó: ' + ((ctx.app.estado.sesion || {}).nombre || 'usuario') + '.', etiquetaEvento: 'la carga de la medición (c06)' });
         fallidos.forEach(function (x) { plan.errores.push('No se carga ' + x); });
         plan.repetidos = repetidos;
@@ -10379,21 +10467,21 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       var rz = {}; (S.reemplazos || []).forEach(function (x) { rz[x.clave] = x; });
       var cambios = (S.reemplazos || []).filter(function (x) { return !x.error && !x.iguales; });   // c37
       var evaluar = nuevas.concat(cambios.map(function (x) { return x.medicion; }));
-      var cuenta = function (ms, f) { return ms.reduce(function (s, m) { return s + m.resultados.filter(f).length; }, 0); };
+      var cuenta = function (ms, f) { return ms.reduce(function (s, m) { return s + rp(m).filter(f).length; }, 0); };   // c73: solo vía principal
       var crit = cuenta(evaluar, function (r) { return r.estado === 'critico'; }), al = cuenta(evaluar, function (r) { return r.estado === 'alerta'; });
-      var flags = evaluar.reduce(function (s, m) { return s + m.anomalias.filter(function (a) { return a.clasificacion === 'sin_revisar'; }).length; }, 0);
+      var flags = evaluar.reduce(function (s, m) { return s + ap(m).filter(function (a) { return a.clasificacion === 'sin_revisar'; }).length; }, 0);
       var bloques = [];
       bloques.push(h('div', { class: 'kpis' },
         kpi('Informes leídos', n(S.infs.length)), kpi('Mediciones nuevas', n(nuevas.length), null, nuevas.length < plan.mediciones.length ? (plan.mediciones.length - nuevas.length) + ' ya estaban' : null),
         cambios.length ? kpi('Para reemplazar', n(cambios.length), 'flag', 'ya publicadas que cambian') : null,
-        kpi('Vanos', n(evaluar.reduce(function (s, m) { return s + m.resultados.length; }, 0))),
+        kpi('Vanos', n(evaluar.reduce(function (s, m) { return s + rp(m).length; }, 0))),
         kpi('Críticos', n(crit), crit ? 'crit' : null), kpi('En alerta', n(al), al ? 'alerta' : null), kpi('Datos a confirmar', n(flags), flags ? 'flag' : null)));
       if (plan.errores.length) bloques.push(h('div', { class: 'msg error cg-err', role: 'alert' }, h('b', null, 'No se puede publicar mientras haya errores:'), lista(plan.errores)));
       // tabla por medición
       var filas = plan.mediciones.map(function (m) {
-        var e = {}; m.resultados.forEach(function (r) { e[r.estado] = (e[r.estado] || 0) + 1; });
+        var e = {}; rp(m).forEach(function (r) { e[r.estado] = (e[r.estado] || 0) + 1; });
         var b = S.enBase[m.clave], anterior = /columna «medición anterior»/.test(m.observaciones), x = rz[m.clave];
-        if (x && !x.error && !x.iguales) { m = x.medicion; e = {}; m.resultados.forEach(function (r) { e[r.estado] = (e[r.estado] || 0) + 1; }); }
+        if (x && !x.error && !x.iguales) { m = x.medicion; e = {}; rp(m).forEach(function (r) { e[r.estado] = (e[r.estado] || 0) + 1; }); }
         var est = x && x.error ? h('span', { class: 'chip flag', title: x.error }, 'ya está publicada: no se pudo comparar')
           : x && !x.iguales ? h('span', { class: 'chip flag' }, (x.tipo === 'reemitido' ? 're-emitido: reemplaza a la N° ' : 'completa la N° ') + x.publicada.id)
           : x && x.iguales ? h('span', { class: 'chip' }, 'ya está publicada, igual: se saltea')
@@ -10404,13 +10492,13 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
           T().td('Vía', VIA[m.via] || m.via),
           T().td('Fecha', [fF(m.fecha), m.etiqueta ? ' (' + m.etiqueta + ')' : '', anterior ? h('div', { class: 'rd-peq' }, 'de la columna «medición anterior»') : null]),
           T().td('mm²', String(m.seccion), 'num'),
-          T().td('Vanos', n(m.resultados.length), 'num'),
+          T().td('Vanos', n(rp(m).length), 'num'),
           T().td('Crít.', e.critico ? h('span', { class: 'est crit' }, n(e.critico)) : '', 'num'),
           T().td('Alerta', e.alerta ? h('span', { class: 'est alerta' }, n(e.alerta)) : '', 'num'),
           T().td('Normal', n(e.normal), 'num'),
           T().td('Sin dato', n((e.sin_dato || 0) + (e.sin_dato_relleno || 0)), 'num'),
           T().td('Secc. distinta', e.seccion_distinta ? n(e.seccion_distinta) : '', 'num'),
-          T().td('A confirmar', m.anomalias.length ? n(m.anomalias.length) + (m.anomalias[0].clasificacion === 'real' ? ' (reales)' : ' ⚑') : '', 'num'),
+          T().td('A confirmar', ap(m).length ? n(ap(m).length) + (ap(m)[0].clasificacion === 'real' ? ' (reales)' : ' ⚑') : '', 'num'),
           T().td('Corrimiento', desfaseTxt(S.desfase[m.clave]), 'num'),
           T().td('En la base', est));
       });
@@ -10439,7 +10527,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       var fallas = (S.reemplazos || []).filter(function (x) { return x.error; });
       // vanos críticos y en alerta de lo nuevo
       var malos = [];
-      evaluar.forEach(function (m) { m.resultados.forEach(function (r) { if (r.estado === 'critico' || r.estado === 'alerta') malos.push({ m: m, r: r }); }); });
+      evaluar.forEach(function (m) { rp(m).forEach(function (r) { if (r.estado === 'critico' || r.estado === 'alerta') malos.push({ m: m, r: r }); }); });
       if (malos.length) {
         malos.sort(function (a, b) { return a.r.min_mm - b.r.min_mm; });
         bloques.push(h('details', { class: 'cg-det', open: malos.length <= 12 }, h('summary', null, UI.plural(malos.length, 'vano', 'vanos') + ' en crítico o alerta en las mediciones nuevas'),
@@ -10575,7 +10663,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
           if (T() && T().limpiarCache) T().limpiarCache(); else if (global.Modelo) global.Modelo.limpiar();
           if (global.App && App.contarPendientes) App.contarPendientes();
           var flags = S.plan.mediciones.filter(function (m) { return S.enBase[m.clave].estado !== 'publicada'; })
-            .reduce(function (s, m) { return s + m.anomalias.filter(function (a) { return a.clasificacion === 'sin_revisar'; }).length; }, 0);
+            .reduce(function (s, m) { return s + ap(m).filter(function (a) { return a.clasificacion === 'sin_revisar'; }).length; }, 0);   // c73
           estado.replaceChildren(UI.mensaje(v.ok ? 'ok' : 'error', v.ok
             ? 'Listo: ' + UI.plural(ok.mediciones.cargadas, 'medición publicada', 'mediciones publicadas') + (hechos.length ? ' y ' + UI.plural(hechos.length, 'reemplazada', 'reemplazadas') : '') + ', controladas contra la base. Ya cuentan para el estado de los vanos.'
             : 'Se publicó, pero el control encontró diferencias (ver abajo). Avisale a un administrador antes de seguir.'),
@@ -11465,7 +11553,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         : r.error));
       return;
     }
-    var R = r.datos || {}, hoy = R.hoy || UI.hoyISO(), U = R.usuarios || [];
+    var R = r.datos || {}, hoy = R.hoy || UI.hoyISO(), U = (R.usuarios || []).filter(function (u) { return !/^copia diaria/i.test(u.nombre || ''); });   // c71: el usuario automático de la copia diaria (c09) no es una persona
     var f = { perfil: ctx.query.perfil || '', bajas: ctx.query.bajas === '1' };
 
     var activos = U.filter(function (u) { return u.activo; });
@@ -12357,7 +12445,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * ===================================================================== */
 (function (global) {
   'use strict';
-  var VERSION = { id: 'V1.012', tarea: 'c70', fecha: '01/12/2026', publicado: '2026-12-01T13:00' };
+  var VERSION = { id: 'V1.013', tarea: 'c73', fecha: '15/12/2026', publicado: '2026-12-15T12:00' };
   global.APP_VERSION = VERSION;
 
   var CADA_MS = 30 * 60 * 1000;
