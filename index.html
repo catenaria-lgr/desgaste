@@ -5204,6 +5204,14 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var b = [cabecera('Tramo ' + x.num + ' · ' + t.desde + ' – ' + t.hasta, tec ? [h('b', null, VIA_N[via]), ' · ' + Mo.secTxt(vs) + (t.subestacion ? ' · ' + t.subestacion : '') + ' · piquetes ',
       h('span', { class: 'mono' }, pqs(vs[0].piquete_desde, vs[vs.length - 1].piquete_hasta)), ' · ' + km(vs[0].ki) + ' – ' + nf(vs[vs.length - 1].kf, 3) + ' · ' + nf(r.largo / 1000, 1) + ' km · ' + UI.plural(vs.length, 'vano')] : null,
       null, selectorVias(x.num, x.vias, via))];
+    (function () {   // c74: lo que muestra la plataforma en esta vía (limite_tramo, c39 / decisión 53)
+      var l = vs.length ? Mo.limiteDe(M, vs[0].recorrido, via, x.num) : null;
+      if (!l) return;
+      b.push(h('div', { class: 'rd-aviso gris lim-tramo', style: 'margin-top:8px' }, h('b', null, 'Límites del tramo: '),
+        'la plataforma muestra esta vía de ', h('span', { class: 'mono' }, pqs(l.desde, l.hasta)), ' (' + km(l.a) + ' – ' + nf(l.b, 3) + ', ' + nf(l.b - l.a, 1) + ' km). ',
+        'Fuera de esos límites (cuadros de estación y uniones entre tramos) el control del hilo lo hace cada base y el dato lo guarda el jefe de base. ',
+        h('a', { href: '#/ayuda?p=limites' }, 'Ver los límites de todos los tramos')));
+    })();
     b.push(avisoParciales(M));
     // s42 (perfiles): Consulta ve el Tramo limpio, sin el aviso de lecturas parciales, el de última pasada sin dato ni las tarjetas;
     // los operadores (con sesión) los siguen viendo. Las lecturas parciales siguen en Cantón, Ficha y Listados «Sin dato».
@@ -8790,7 +8798,13 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         'Lo que queda afuera son los cuadros de estación (Constitución, Temperley), las puntas (Ezeiza, Korn, Bosques, La Plata) y las uniones entre tramos: unos 360 vanos.',
         'Esos vanos no entran en la Red, los listados ni los pendientes de Revisión, y no se dibujan en el gráfico del tramo.',
         'Fuera de esos límites no aparece nada en la plataforma, aunque el Geismar haya pasado por ahí: el control del hilo lo hace cada base y el dato lo guarda el jefe de base.'],
-        ir: null },
+        ir: ['#/ayuda?p=limites', 'Ver los límites de cada tramo'] },
+      { id: 'limites', para: 'todos', q: '¿Qué parte de cada tramo muestra la plataforma? (límites)', pasos: [
+        'La plataforma muestra solo lo que está entre el piquete de inicio y el de fin de cada tramo, en cada vía: es la vía principal que mide el Geismar.',
+        'Fuera de esos límites (cuadros de estación, puntas y uniones entre tramos) no aparece nada: ni en la Red, ni en los listados, ni en la Ficha, ni en Revisión ni en Mediciones. El control del hilo ahí lo hace cada base en forma manual y el dato lo guarda el jefe de base (decisión del 14/12/2026).',
+        'Los datos que el Geismar toma afuera quedan guardados en la base: si se cambia un límite, aparecen solos.',
+        'En la pantalla de cada tramo, debajo del título, está el renglón «Límites del tramo» de la vía que estás mirando.'],
+        tabla: 'limites', ir: null },
       { id: 'cuenta', para: 'todos', q: '¿Cómo cambio mi contraseña o salgo?', pasos: [
         'Tocá tu nombre, arriba a la derecha (en el celular: Más → Mi cuenta).',
         'Ahí cambiás la contraseña o tocás «Salir». En una PC compartida, salí siempre al terminar.',
@@ -8901,6 +8915,23 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var ref = await ctx.ref();
     if (!ctx.vigente()) return;
     var adm = Conexion.puede(ctx.sesion, 'administrar');
+    // c74: tabla de límites de los tramos (limite_tramo; la leen todos los usuarios activos)
+    var rl = await Conexion.leerTodo('limite_tramo', { columnas: 'recorrido, via, tramo, piquete_desde, piquete_hasta, km_desde, km_hasta' });
+    if (!ctx.vigente()) return;
+    var LIM = rl.error ? null : rl.datos.slice().sort(function (a, b) { return a.tramo - b.tramo || String(a.via).localeCompare(String(b.via)); });
+    function tablaLimites() {
+      if (!LIM) return h('p', { class: 'nota' }, 'No se pudieron leer los límites: ' + (rl.error || '') + '.');
+      if (!LIM.length) return h('p', { class: 'nota' }, 'No hay límites cargados.');
+      var n = function (v, d) { return UI.num(+v, d); };
+      return h('div', { class: 'tabla-cont', style: 'margin:0 0 12px' }, h('table', { class: 'tabla' },
+        h('thead', null, h('tr', null, h('th', null, 'Tramo'), h('th', null, 'Vía'), h('th', null, 'Desde'), h('th', null, 'Hasta'), h('th', { class: 'num' }, 'Km'), h('th', { class: 'num' }, 'Largo'))),
+        h('tbody', null, LIM.map(function (l) {
+          return h('tr', null, h('td', { 'data-l': 'Tramo ' }, String(l.tramo)), h('td', { 'data-l': 'Vía ' }, UI.nombreVia(l.via)),
+            h('td', { 'data-l': 'Desde ', class: 'mono' }, l.piquete_desde), h('td', { 'data-l': 'Hasta ', class: 'mono' }, l.piquete_hasta),
+            h('td', { 'data-l': 'Km ', class: 'num' }, n(l.km_desde, 3) + ' – ' + n(l.km_hasta, 3)),
+            h('td', { 'data-l': 'Largo ', class: 'num' }, n(l.km_hasta - l.km_desde, 1) + ' km'));
+        }))));
+    }
     var lista = preguntas(ref && !ref.error ? ref : null).filter(function (p) {
       return p.para === 'todos' || (p.para === 'pide' && Conexion.puede(ctx.sesion, 'pedir')) || (p.para === 'descarta' && Conexion.puede(ctx.sesion, 'descartar')) || (p.para === 'informa' && Conexion.puede(ctx.sesion, 'informar')) || (p.para === 'operador' && ctx.tec) || (p.para === 'admin' && adm);
     });
@@ -8909,6 +8940,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       return h('details', { class: 'ay-preg', id: 'ay-' + p.id, open: p.id === abrir ? true : null },
         h('summary', null, p.q),
         h('ol', null, p.pasos.map(function (t) { return h('li', null, t); })),
+        p.tabla === 'limites' ? tablaLimites() : null,   // c74
         p.ir ? h('div', { class: 'ay-ir' }, h('a', { class: 'btn chico', href: p.ir[0] }, p.ir[1])) : null);
     }
     var generales = lista.filter(function (p) { return p.para === 'todos' || p.para === 'pide' || p.para === 'descarta'; }).map(item);
@@ -12445,7 +12477,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * ===================================================================== */
 (function (global) {
   'use strict';
-  var VERSION = { id: 'V1.013', tarea: 'c73', fecha: '15/12/2026', publicado: '2026-12-15T12:00' };
+  var VERSION = { id: 'V1.014', tarea: 'c74', fecha: '15/12/2026', publicado: '2026-12-15T13:00' };
   global.APP_VERSION = VERSION;
 
   var CADA_MS = 30 * 60 * 1000;
