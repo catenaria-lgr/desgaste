@@ -630,6 +630,8 @@ table.rd-t { border-collapse: collapse; width: 100%; font-size: 13.5px; font-var
 .rd-leyenda .rd-tri { color: #d99100; font-size: 11px; margin-right: 3px; }
 .rd-tip-sec { color: #00695c; }
 /* c48: pedido de verificación («en verificación desde dd-mm»): no es un estado, es un aviso de trabajo */
+.chip.insp { background: #efebe9; color: #4e342e; }   /* c68 */
+.rd-insp { display: inline-block; width: 14px; height: 7px; border-radius: 2px; background: #6d4c41; margin: 0 3px; vertical-align: middle; }
 .chip.ped { background: #e6f0fb; color: #1b4f86; border: 1px dashed #7aa7d6; }
 .rd-aviso.ped { background: #eef5fd; border-color: #b9d3ef; }
 
@@ -1951,11 +1953,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         .then(function (x) { return x.error ? { datos: [], error: null } : x; }),
       // c18: avisos de operador vigentes (sin vencimiento o que vencen hoy o después), para Tramo, Entre estaciones, Cantón e Informe
       Conexion.leerTodo('aviso', { columnas: 'id, recorrido, via, km_desde, km_hasta, texto, vence, creado_en', filtros: [['or', 'vence.is.null,vence.gte.' + UI.hoyISO()]] })
+        .then(function (x) { return x.error ? { datos: [], error: null } : x; }),
+      // c68: inspecciones visuales de la guardia vigentes (script 23), para el gráfico y la Ficha. No cambian el estado. Sin el 23 se sigue sin ellas.
+      Conexion.leerTodo('inspeccion', { columnas: 'id, recorrido, via, km_desde, km_hasta, fecha, inspecciono, que_se_vio', filtros: [['eq', 'estado', 'vigente']] })
         .then(function (x) { return x.error ? { datos: [], error: null } : x; })
     ]);
     var err = rs.map(function (r) { return r.error; }).filter(Boolean)[0];
     if (err) return { error: err };
-    var M = { ref: ref, V: [], TODOS: [], VID: {}, RV: {}, LIM: {}, faltaLimites: !!rs[7].faltaLimites, CANT: {}, EST: {}, MED: {}, ZON: {}, TRAMO: {}, CAL: {}, TN: {}, CSEC: {}, ZSEC: {}, TRANS: {}, segs: {}, parcial: null, faltaCampo: !!rs[5].faltaCampo,
+    var M = { ref: ref, V: [], TODOS: [], VID: {}, RV: {}, LIM: {}, faltaLimites: !!rs[7].faltaLimites, CANT: {}, EST: {}, MED: {}, ZON: {}, TRAMO: {}, CAL: {}, TN: {}, CSEC: {}, ZSEC: {}, TRANS: {}, INS: {}, segs: {}, parcial: null, faltaCampo: !!rs[5].faltaCampo,
               faltaSeccion: !!rs[6].faltaSeccion,
               tiempos: { estado: tE, total: performance.now() - t0, via: rs[0].via } };
     ref.tramos.forEach(function (t) { M.TRAMO[t.numero] = t; });
@@ -1998,6 +2003,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       (M.CAL[k] = M.CAL[k] || []).push({ km: +l.km, mm: +l.valor_mm, fecha: ve.fecha, verificacion_id: l.verificacion_id, piquete: l.piquete, m: +l.m });
     });
     Object.keys(M.CAL).forEach(function (k) { M.CAL[k].sort(function (a, b) { return a.km - b.km; }); });
+    rs[11].datos.forEach(function (x) {   // c68: por hoja y vía, la más nueva primero
+      var k = x.recorrido + '|' + x.via;
+      (M.INS[k] = M.INS[k] || []).push({ id: x.id, a: +x.km_desde, b: +x.km_hasta, fecha: x.fecha, quien: x.inspecciono, vio: x.que_se_vio });
+    });
+    Object.keys(M.INS).forEach(function (k) { M.INS[k].sort(function (a, b) { return b.fecha.localeCompare(a.fecha) || b.id - a.id; }); });
     rs[7].datos.forEach(function (l) { var k = l.recorrido + '|' + l.via; (M.LIM[k] = M.LIM[k] || []).push({ tramo: l.tramo, a: +l.km_desde, b: +l.km_hasta, desde: l.piquete_desde, hasta: l.piquete_hasta }); });
     rs[0].datos.forEach(function (v) {
       v.ki = +v.km_inicio; v.kf = +v.km_fin; v.mid = (v.ki + v.kf) / 2; v.L = v.largo_m != null ? +v.largo_m : 0;
@@ -2190,8 +2200,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
   }
   function calibreEn(M, rec, via, a, b) { return (M.CAL[rec + '|' + via] || []).filter(function (p) { return p.km >= a - 1e-6 && p.km <= b + 1e-6; }); }
 
+  // c68: inspecciones visuales vigentes que tocan [a, b], la más nueva primero
+  function inspeccionesEn(M, rec, via, a, b) { return ((M.INS || {})[rec + '|' + via] || []).filter(function (p) { return p.a < b - 0.0005 && p.b > a + 0.0005; }); }
+
   global.Modelo = {
-    cargar: cargar, calibreEn: calibreEn, avisosEn: avisosEn, limiteDe: limiteDe, enLimites: enLimites, crudosEn: crudosEn, neutrosEn: neutrosEn, transicionesEn: transicionesEn, seccionesEn: seccionesEn, filtrarEstado: filtrarEstado, limpiar: limpiar, parciales: parciales, minEnVano: minEnVano, nivel: nivel,
+    cargar: cargar, inspeccionesEn: inspeccionesEn, calibreEn: calibreEn, avisosEn: avisosEn, limiteDe: limiteDe, enLimites: enLimites, crudosEn: crudosEn, neutrosEn: neutrosEn, transicionesEn: transicionesEn, seccionesEn: seccionesEn, filtrarEstado: filtrarEstado, limpiar: limpiar, parciales: parciales, minEnVano: minEnVano, nivel: nivel,
     viasTramo: viasTramo, vanosTV: vanosTV, segmentos: segmentos, segDeVano: segDeVano, nombreSeg: nombreSeg, cantonesDe: cantonesDe,
     vanosCanton: vanosCanton, segsDeVanos: segsDeVanos, resumen: resumen, secDe: secDe, secTxt: secTxt, medsZona: medsZona, estacionesEn: estacionesEn,
     rutaTramo: rutaTramo, rutaSeg: rutaSeg, rutaCanton: rutaCanton, rutaCantonDeVano: rutaCantonDeVano,
@@ -2228,6 +2241,8 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
  *   como franja violeta transparente con «TRAMO NEUTRO» de marca de agua; la TRANSICIÓN 170 → 110 mm² (donde la planilla
  *   superpone la zona de 170 y la de 110) como franja verde azulada con su marca de agua. Si queda justo antes o después
  *   de la vía principal, un rótulo en el borde. Con la transición de la planilla, no se dibuja la de los datos (c38).
+ * c68 (15/12/2026): las inspecciones visuales de la guardia (M.INS, script 23) van en una franja propia, marrón, entre la
+ *   progresiva y el estado, con líneas punteadas en los bordes del sector. No tienen altura: nunca tapan la curva.
  * ===================================================================== */
 (function (global) {
   'use strict';
@@ -2260,6 +2275,14 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     })();
     var MINS = todos.filter(function (v) { return v.fuente === 'geismar' && v.val != null && v.km_min != null; });   // c45
     var CAL = Mo.calibreEn ? Mo.calibreEn(M, o.rec, o.via, o.ki - 0.5, o.kf + 0.5) : [], verCal = true;
+    var INS = Mo.inspeccionesEn ? Mo.inspeccionesEn(M, o.rec, o.via, o.ki, o.kf).map(function (p) { return Object.assign({}, p); }) : [], verIns = true, FILAS_INS = 0;   // c68
+    (function () {   // las que se superponen van en filas (hasta 3); la más nueva, arriba
+      var ocup = [];
+      INS.forEach(function (p) {
+        var f = 0; while (f < 2 && (ocup[f] || []).some(function (q) { return q.a < p.b && q.b > p.a; })) f++;
+        (ocup[f] = ocup[f] || []).push(p); p.fila = f; FILAS_INS = Math.max(FILAS_INS, f + 1);
+      });
+    })();
     var TNS = Mo.neutrosEn ? Mo.neutrosEn(M, o.rec, o.via, o.ki - 0.5, o.kf + 0.5) : [];        // c38
     var TRS = Mo.transicionesEn ? Mo.transicionesEn(M, o.rec, o.via, o.ki - 0.3, o.kf + 0.3) : [];   // c49: de la planilla
     var CSEC = TRS.length || !Mo.seccionesEn ? [] : Mo.seccionesEn(M, o.rec, o.via, o.ki - 0.5, o.kf + 0.5);   // c38: de los datos, si la planilla no la tiene
@@ -2272,6 +2295,10 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     }), CAL.length ? (function () {
       var b = h('button', { class: 'rd-medbtn', type: 'button', 'aria-pressed': 'true', title: 'Lecturas de calibre cargadas en campo (verificaciones vigentes)' }, h('i', { class: 'rd-rombo' }), 'Calibre (' + CAL.length + ')');
       b.addEventListener('click', function () { verCal = !verCal; b.setAttribute('aria-pressed', verCal ? 'true' : 'false'); pedir(); });
+      return b;
+    })() : null, INS.length ? (function () {   // c68
+      var b = h('button', { class: 'rd-medbtn', type: 'button', 'aria-pressed': 'true', title: 'Inspecciones visuales de la guardia, sin calibre: no miden el hilo ni cambian el estado' }, h('i', { class: 'rd-insp' }), 'Inspección visual (' + INS.length + ')');
+      b.addEventListener('click', function () { verIns = !verIns; b.setAttribute('aria-pressed', verIns ? 'true' : 'false'); pedir(); });
       return b;
     })() : null);
     var rango = h('span', { class: 'rd-rango' });
@@ -2356,6 +2383,11 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     function tocar(ev) {
       if (!geo) return;
       var r = fig.getBoundingClientRect(), y = ev.clientY - r.top, v = vanoEn(kmEn(ev.clientX));
+      if (geo.hIns && y >= geo.yIns && y < geo.yIns + geo.hIns - 3) {   // c68: abre la inspección
+        var kt = kmEn(ev.clientX), tl = 3 / (geo.W - geo.ml - geo.mr) * (vb - va), fl = Math.floor((y - geo.yIns) / 12);
+        var pi = INS.filter(function (p) { return p.fila === fl && kt >= p.a - tl && kt <= p.b + tl; })[0];
+        if (pi) { ir('#/campo/inspeccion/' + pi.id); return; }
+      }
       if (!v) return;
       if (y >= geo.yEst && y < geo.yCan) { ir(global.PantallaTramo.rutaVano(v)); return; }
       if (y >= geo.yCan && y < geo.yCan + geo.hb) { ir(Mo.rutaCantonDeVano(M, v)); return; }
@@ -2381,6 +2413,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         var q = valorEn(SER[id], k);
         hijos.push(h('div', null, h('span', { style: 'color:' + col[id] }, '■ '), UI.fecha(M.MED[id].fecha) + ': ' + (q >= 0 ? mm((q + 5000) / 1000) + ' mm' : q === -2 ? 'relleno 15,49 (no medido)' : 'sin lectura')));
       });
+      if (verIns) INS.filter(function (p) { return k >= p.a && k <= p.b; }).slice(0, 3).forEach(function (p) {   // c68
+        hijos.push(h('div', { class: 'rd-tip-ins' }, 'Inspección visual ' + UI.fecha(p.fecha) + ' (' + p.quien + '): ' + (p.vio.length > 120 ? p.vio.slice(0, 120) + '…' : p.vio)));
+      });
       var tolK = Math.max(0.004, 8 / (geo.W - geo.ml - geo.mr) * (vb - va));   // c38: 8 px o 4 m
       TNS.filter(function (p) { return k >= p.km - tolK && k <= p.b + tolK; }).forEach(function (p) {   // c49: toda la zona
         hijos.push(h('div', { class: 'rd-tip-tn' }, 'Tramo neutro (planilla)' + (p.pd && p.ph && p.b > p.km ? ' ' + p.pd + ' a ' + p.ph : '') + ', ' + km(p.km) +
@@ -2404,9 +2439,9 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     }
     function dibujar() {
       var W = Math.max(300, fig.clientWidth || 900), cel = W < 600, ml = cel ? 30 : 42, mr = 8;
-      var yLab = 14, mt = 26, hc = cel ? 190 : 240, yAx = mt + hc, hb = 16, yEst = yAx + 22, yCan = yEst + hb + 3, yPq = yCan + hb + 3, H = yPq + 16;
+      var yLab = 14, mt = 26, hc = cel ? 190 : 240, yAx = mt + hc, hb = 16, hIns = verIns && FILAS_INS ? FILAS_INS * 12 + 3 : 0, yIns = yAx + 20, yEst = yAx + 22 + hIns, yCan = yEst + hb + 3, yPq = yCan + hb + 3, H = yPq + 16;
       var a = va, b = vb, ids = meds.filter(function (m) { return sel[m.id] && SER[m.id]; }).map(function (m) { return m.id; });
-      geo = { W: W, ml: ml, mr: mr, yEst: yEst, yCan: yCan, yPq: yPq, hb: hb, ids: ids };
+      geo = { W: W, ml: ml, mr: mr, yIns: yIns, hIns: hIns, yEst: yEst, yCan: yCan, yPq: yPq, hb: hb, ids: ids };
       var sx = function (x) { return ml + (x - a) / (b - a) * (W - ml - mr); };
       var ymin = u.limite - 0.5, ymax = u.nominal + 0.4;
       ids.forEach(function (id) { var x = Mo.minEnVano(SER[id], a, b); if (x && x.val < ymin + 0.3) ymin = Math.floor(x.val - 0.3); });
@@ -2491,6 +2526,13 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
         var cx = sx(p.km), cy = sy(p.mm), r = 4.2;
         s.push('<path d="M' + cx.toFixed(1) + ' ' + (cy - r).toFixed(1) + 'L' + (cx + r).toFixed(1) + ' ' + cy.toFixed(1) + 'L' + cx.toFixed(1) + ' ' + (cy + r).toFixed(1) + 'L' + (cx - r).toFixed(1) + ' ' + cy.toFixed(1) + 'Z" fill="#1c1c1c" stroke="#fff" stroke-width=".8"/>');
       });
+      if (hIns) INS.slice().reverse().forEach(function (p) {   // c68: inspección visual de la guardia
+        if (p.b <= a || p.a >= b) return;
+        var x1 = sx(p.a), x2 = sx(p.b), w = Math.max(4, x2 - x1), y0 = yIns + p.fila * 12, v1 = Math.max(x1, ml), v2 = Math.min(x1 + w, W - mr), lab = UI.fecha(p.fecha);
+        [x1, x1 + w].forEach(function (xx) { s.push('<line x1="' + xx.toFixed(1) + '" x2="' + xx.toFixed(1) + '" y1="' + mt + '" y2="' + y0 + '" stroke="#6d4c41" stroke-opacity=".5" stroke-dasharray="2 4"/>'); });
+        s.push('<rect class="ins" x="' + x1.toFixed(1) + '" y="' + y0 + '" width="' + w.toFixed(1) + '" height="10" rx="2" fill="#6d4c41" stroke="#fff" stroke-width=".6"/>');
+        if (v2 - v1 > lab.length * 5.6 + 6) T((v1 + v2) / 2, y0 + 8.3, lab, 'text-anchor="middle" fill="#fff" font-size="9" font-weight="500"');
+      });
       s.push('<rect x="' + ml + '" y="' + yEst + '" width="' + (W - ml - mr) + '" height="' + hb + '" fill="#f5f6f7"/>');
       visibles.forEach(function (v) {
         var x = sx(Math.max(a, v.ki)), w = Math.max(0.8, sx(Math.min(b, v.kf)) - x);
@@ -2565,6 +2607,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
       h('span', null, h('i', { style: 'background:#7a4b00;height:4px' }), '⚑ dato a confirmar'),
       MINS.length ? h('span', null, h('b', { class: 'rd-tri' }, '▼'), 'mínimo del vano (da el estado; en normal, solo de cerca)') : null,
       CAL.length ? h('span', null, h('i', { class: 'rd-rombo' }), 'lectura de calibre (verificación en campo)') : null,
+      INS.length ? h('span', null, h('i', { class: 'rd-insp' }), 'inspección visual de la guardia (sin calibre: no mide ni cambia el estado); tocala para abrirla') : null,
       TNS.length ? h('span', null, h('i', { style: 'background:rgba(123,31,162,.25)' }), 'tramo neutro (planilla): fibra de vidrio, sin hilo; la lectura ahí no es desgaste') : null,
       TRS.length ? h('span', null, h('i', { style: 'background:rgba(0,121,107,.22)' }), 'transición de sección 170 → 110 mm² (planilla): el equipo puede dar un aviso que no es desgaste') : null,
       CSEC.length ? h('span', null, h('i', { style: 'background:#b2dfdb;border-left:2px dashed #00796b' }), 'cambio de sección del hilo (según los datos; «?» = a confirmar)') : null,
@@ -6387,7 +6430,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         return [k ? ' y ' : '', h('a', { href: rutaFicha(x) }, 'el vano ' + x.piquete_desde + ' → ' + x.piquete_hasta + ' (tramo ' + x.tramo + ')')];
       }), ' (bifurcación: hojas distintas de la planilla).') : null,
       bloqueAvisos(e, rec, c.descartadas, parciales, perfil, tec),
-      h('div', { class: 'ficha-top' }, bloqueEstado(e, hist, meds, perfil, sec, parciales, tec), bloqueUbicacion(vn, t, via, canton, estaciones, ref, sec, M, mv, seg, tec)),
+      h('div', { class: 'ficha-top' }, bloqueEstado(e, hist, meds, perfil, sec, parciales, tec, M ? Modelo.inspeccionesEn(M, vn.recorrido, via, +vn.km_inicio, +vn.km_fin) : []), bloqueUbicacion(vn, t, via, canton, estaciones, ref, sec, M, mv, seg, tec)),
       bloqueCurvaVano(ctx, vn, ventana, rec, c, perfil, M, sec, tec),
       bloqueHistorial(e, hist, meds, versiones, parciales, perfil, tec),
       tec ? bloqueLecturas(ctx, e, anoms, meds) : null,
@@ -6455,7 +6498,15 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     return UI.card('Avisos', UI.plural(items.length, 'aviso'), h('ul', { class: 'avisos' }, items));
   }
 
-  function bloqueEstado(e, hist, meds, perfil, sec, parciales, tec) {
+  // c68: última inspección visual de la guardia en el vano (no cambia el estado ni cierra el ⚑)
+  function lineaInspeccion(L) {
+    if (!L || !L.length) return null;
+    var x = L[0];
+    return h('div', { class: 'rd-aviso gris insp-vano', style: 'margin-top:8px' }, h('span', { class: 'chip insp' }, 'inspección visual el ' + UI.fecha(x.fecha)), ' ', x.quien + ': «' + (x.vio.length > 200 ? x.vio.slice(0, 200) + '…' : x.vio) + '» · ',
+      h('a', { href: '#/campo/inspeccion/' + x.id }, 'Ver'), L.length > 1 ? ' · ' + UI.plural(L.length - 1, 'anterior', 'anteriores') + ' en «En campo».' : '',
+      h('div', { class: 'rd-peq' }, 'Sin calibre: no mide el hilo ni cambia el estado.'));
+  }
+  function bloqueEstado(e, hist, meds, perfil, sec, parciales, tec, insp) {
     var cuerpo;
     if (e.estado === 'nunca_medido') {
       cuerpo = [h('div', { class: 'valor-vig' }, UI.chipEstado('nunca_medido')),
@@ -6505,7 +6556,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
           'La variación entre mediciones menor a ' + UI.num(T().RUIDO_MM, 2) + ' mm es ruido del equipo.')
       ];
     }
-    return UI.card('Estado actual', sec ? sec + ' mm²' : null, cuerpo,
+    return UI.card('Estado actual', sec ? sec + ' mm²' : null, cuerpo, lineaInspeccion(insp),
       perfil ? h('p', { class: 'nota', style: 'margin:8px 0 0' }, 'Umbrales ' + sec + ' mm²: nominal ' + UI.num(perfil.nominal, 2) + ' · alerta ' + (perfil.alerta != null ? UI.num(perfil.alerta, 2) : 'sin umbral') + ' · límite ' + UI.num(perfil.limite, 2) + ' mm.')
               : UI.mensaje('error', 'Falta en la base el umbral de la sección de este vano: no se puede evaluar su estado.'));
   }
@@ -8748,6 +8799,13 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         'La medición del Geismar no se borra: sigue en el historial y en el gráfico. Las lecturas del calibre se ven como rombos negros. Cuando llega una medición nueva del Geismar, vuelve a mandar el Geismar.',
         'Una lectura más de 2 mm por debajo del límite, o más alta que el hilo nuevo, la plataforma la marca para que revises si está bien escrita (por ejemplo, 1,05 en vez de 10,5).'],
         ir: null },
+      { id: 'inspeccion', para: 'informa', q: '¿Cómo informo una inspección de la guardia sin calibre?', pasos: [   // c68
+        'En la ficha del vano o en el cantón tocá «Informar inspección»: el sector ya viene elegido y se puede cambiar. Para cualquier otro sector, en «En campo» → «Informar inspección».',
+        'Completá la fecha, quién inspeccionó, el sector (piquete + metros) y qué se vio. Guardá.',
+        'No cambia el estado del vano ni cierra el «dato a confirmar» (⚑) ni los pedidos de verificación: mirar no es medir. Un vano crítico sigue crítico hasta que se mida con calibre o pase el Geismar.',
+        'La ficha de cada vano del sector muestra «inspección visual el» con la fecha, y el gráfico la marca con una barra marrón debajo de la curva. Tocá la barra para abrirla.',
+        'Si se cargó mal, abrila en «En campo» y anulala con el motivo (quien la cargó o un administrador); después cargala de nuevo.'],
+        ir: ['#/campo/inspeccion/nueva', 'Informar una inspección'] },
       { id: 'intervencion', para: 'informa', q: '¿Cómo informo una intervención (tramo paralelo, cambio de cantón)?', pasos: [
         'En la ficha del vano o en el cantón tocá «Informar intervención».',
         'Elegí qué se hizo (tramo paralelo, reparación, cambio de cantón, reemplazo u otra), la fecha y el sector (piquete + metros), y describilo.',
@@ -8755,7 +8813,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         'La marca se va con la próxima medición del Geismar o con una verificación con calibre del hilo nuevo.'],
         ir: null },
       { id: 'campo', para: 'todos', q: '¿Qué es «En campo»?', pasos: [
-        'Es la lista de verificaciones con calibre e intervenciones que cargaron los operadores y administradores, con quién y cuándo.',
+        'Es la lista de verificaciones con calibre, inspecciones visuales de la guardia (sin calibre) e intervenciones que cargaron los operadores y administradores, con quién y cuándo. Las inspecciones no cambian el estado.',
         'Tocá una para ver las lecturas, cómo quedó cada vano y el gráfico.',
         'En la ficha de cada vano, «En campo» muestra lo que se cargó en ese vano.',
         'Arriba están los pedidos: sectores que el perfil Gestión mandó a verificar (no cambian el estado; se ven como «en verificación desde») o pidió descartar (se ven como «descarte pedido»; la alarma sigue hasta que se valide).'],
@@ -8846,12 +8904,12 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         'No desactives «Copia diaria (automática)»: lo usa la copia de seguridad todas las noches.'],
         ir: ['#/admin/usuarios', 'Ir a Usuarios'] },
       { id: 'camposinver', para: 'admin', q: '¿Cómo reviso lo que cargaron en campo?', pasos: [
-        'El número junto a «En campo» cuenta las verificaciones e intervenciones que todavía ningún administrador vio.',
+        'El número junto a «En campo» cuenta las verificaciones, inspecciones e intervenciones que todavía ningún administrador vio, más los pedidos pendientes.',
         'En «En campo», con «Sin ver por un administrador», mirá primero las que cambian el estado de un vano.',
         'Abrí cada una, controlá las lecturas y tocá «Marcar como visto». Si algo está mal cargado, anulala con el motivo (también lo puede hacer quien la cargó).'],
         ir: ['#/campo?ver=sinver', 'Ir a En campo'] },
       { id: 'auditoria', para: 'admin', q: '¿Cómo veo quién hizo un cambio?', pasos: [   // c11
-        'Administración → Auditoría: cada carga, publicación, anulación, clasificación, verificación, intervención, pedido, cambio de usuario o de configuración, con quién y cuándo.',
+        'Administración → Auditoría: cada carga, publicación, anulación, clasificación, verificación, inspección, intervención, pedido, cambio de usuario o de configuración, con quién y cuándo.',
         'Filtrá por qué (por ejemplo, Revisión de lecturas), por quién y por fechas. Si sabés el número (de una medición, una lectura o una verificación), escribilo en «Registro».',
         '«Detalle» muestra qué datos cambiaron, antes y después. «Exportar a Excel» baja lo filtrado.',
         'Es solo lectura: nadie la puede modificar desde la plataforma. Lo hecho con un script de la base figura «sin usuario».'],
@@ -9242,6 +9300,11 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * Geismar FUERA del sector. La base guarda solo el mínimo de todo el vano: cuando ese mínimo cae dentro del sector, la plataforma
  * calcula desde la serie (0,5 m) el mínimo de afuera y lo manda; la base controla que no sea menor que el del vano.
  * Los ⚑ del Geismar dentro del sector quedan «verificados en campo». Todo queda con nombre y fecha; se anula con motivo.
+ *
+ * c68 (Sebastián, 14/12/2026): INSPECCIÓN VISUAL de la guardia, sin calibre (fecha, quién, qué se vio). Script 23.
+ *   Informar   #/campo/inspeccion/nueva   #/vano/<vía>/<piquete>/inspeccion[?hasta=]   #/tramo/<n>/<vía>/canton/<n>/inspeccion[?entre=]
+ *   Detalle    #/campo/inspeccion/<id>
+ * La cargan operadores y administradores, en cualquier sector de un tramo. No cambia el estado ni cierra ⚑ ni pedidos.
  * ===================================================================== */
 (function (global) {
   'use strict';
@@ -9250,7 +9313,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   function R() { return global.PantallaRed; }
   var TIPOS = [['reparacion_paralelo', 'Tramo paralelo (rotura por enganche de pantógrafo)'], ['reparacion', 'Reparación del hilo'], ['cambio_canton', 'Cambio de cantón'],
                ['reemplazo', 'Reemplazo de hilo en un sector'], ['otro', 'Otra intervención']];
-  var TIPO_N = { calibre: 'Verificación con calibre', reparacion_paralelo: 'Tramo paralelo', reparacion: 'Reparación del hilo', cambio_canton: 'Cambio de cantón', reemplazo: 'Reemplazo de hilo', otro: 'Otra intervención' };
+  var TIPO_N = { visual: 'Inspección visual', calibre: 'Verificación con calibre', reparacion_paralelo: 'Tramo paralelo', reparacion: 'Reparación del hilo', cambio_canton: 'Cambio de cantón', reemplazo: 'Reemplazo de hilo', otro: 'Otra intervención' };
   var CARGO_N = { coordinacion: 'Coordinación', jefe_base: 'Jefe de base', asistente: 'Asistente técnico' };
   function mm(v) { return v == null ? '—' : UI.num(v, 2); }
   function numero(t) { var x = String(t == null ? '' : t).trim().replace(/\s/g, '').replace(',', '.'); return x === '' ? null : (/^-?\d+(\.\d+)?$/.test(x) ? Number(x) : NaN); }
@@ -9292,7 +9355,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var vs = todos.slice(Math.max(0, i0 - extra), Math.min(todos.length, i1 + extra + 1)).filter(function (x) { return !x.fuera; });   // c73: los vecinos de afuera no se ofrecen
     var pqs = vs.map(function (x) { return { cod: x.piquete_desde, km: x.ki, largo: (x.kf - x.ki) * 1000, vano: x }; });
     var ult = vs[vs.length - 1]; pqs.push({ cod: ult.piquete_hasta, km: ult.kf, largo: 0, vano: null });
-    miga.push({ texto: que === 'verificar' ? 'Informar verificación' : que === 'pedir' ? 'Pedir verificación' : que === 'descartar' ? 'Pedir descartar la alarma' : 'Informar intervención' });
+    miga.push({ texto: que === 'verificar' ? 'Informar verificación' : que === 'pedir' ? 'Pedir verificación' : que === 'descartar' ? 'Pedir descartar la alarma' : que === 'inspeccion' ? 'Informar inspección' : 'Informar intervención' });
     ctx.miga(miga);
     return { M: M, ref: ref, foco: foco, vs: vs, pqs: pqs, rec: foco[0].recorrido, via: foco[0].via, tramo: foco[0].tramo, back: back, nom: nom };
   }
@@ -9308,7 +9371,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     return h('div', { class: 'rd-aviso' }, h('b', null, 'Estás informando en la zona de la Base ' + b + ' '), '(tu base es ' + mia + '). Se puede, por ejemplo para cubrir a otro jefe de base; queda registrado que lo cargaste vos.');
   }
   function sinPermiso(ctx) {
-    ctx.el.replaceChildren(UI.encabezado('Sin permiso'), UI.mensaje('info', 'Las verificaciones y las intervenciones las cargan los operadores y los administradores (Coordinación, 23/10/2026). Con tu perfil podés ver lo que se cargó en «En campo».'),
+    ctx.el.replaceChildren(UI.encabezado('Sin permiso'), UI.mensaje('info', 'Las verificaciones, las inspecciones y las intervenciones las cargan los operadores y los administradores (Coordinación, 23/10/2026). Con tu perfil podés ver lo que se cargó en «En campo».'),
       h('p', null, h('a', { class: 'btn sec chico', href: '#/campo' }, 'Ir a En campo')));
   }
 
@@ -9584,6 +9647,135 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   }
 
   // ------------------------------------------------------------------
+  // c68: informar inspección visual (sin calibre). Desde un vano o cantón (sector ya elegido) o desde En campo (cualquier sector)
+  // ------------------------------------------------------------------
+  async function pInspeccion(ctx) {
+    if (!Conexion.puede(ctx.sesion, 'informar')) return sinPermiso(ctx);
+    var C = null, M, ref;
+    if (ctx.params.piquete || ctx.params.canton) {
+      C = await contexto(ctx, 'inspeccion'); if (!C) return;
+      M = C.M; ref = C.ref;
+    } else {
+      ctx.miga([{ texto: 'En campo', ruta: '#/campo' }, { texto: 'Informar inspección' }]);
+      ref = await ctx.ref(); if (!ctx.vigente()) return;
+      if (ref.error) return Pantallas.errorBase(ctx, ref.error);
+      if (!ref.versionVigente) { ctx.el.replaceChildren(Pantallas.sinPlanilla()); return; }
+      ctx.el.replaceChildren(h('div', { class: 'cargando' }, 'Leyendo la planilla de piquetes…'));
+      var rm = await Mo.cargar(ref); if (!ctx.vigente()) return;
+      if (rm.error) return Pantallas.errorBase(ctx, rm.error);
+      M = rm.M;
+    }
+    ctx.titulo('Informar inspección' + (C ? ' · ' + C.nom : ''));
+    var tramos = ref.tramos.map(function (t) { return t.numero; }).filter(function (t) { return M.V.some(function (v) { return v.tramo === t; }); });
+    var sTramo = h('select', { id: 'in-tramo' }, C ? null : h('option', { value: '' }, 'Elegí…'), tramos.map(function (t) { return h('option', { value: t, selected: C && C.tramo === t ? true : null }, 'Tramo ' + t); }));
+    var sVia = h('select', { id: 'in-via' }), sDesde = h('select', { id: 'in-desde' }), sHasta = h('select', { id: 'in-hasta' });
+    var mDesde = h('input', { id: 'in-mdesde', inputmode: 'decimal', value: '0' }), mHasta = h('input', { id: 'in-mhasta', inputmode: 'decimal', value: '0' });
+    var inFecha = h('input', { type: 'date', id: 'in-fecha', max: UI.hoyISO(), min: '2021-01-01', value: UI.hoyISO() });
+    var inQuien = h('input', { id: 'in-quien', placeholder: 'Ej.: guardia de Temperley · J. Gómez y R. Díaz', maxlength: '200' });
+    var inVio = h('textarea', { id: 'in-vio', maxlength: '1000', rows: '4', placeholder: 'Ej.: se recorrió a pie; el hilo no muestra marcas. O: marcas de arco a 10 m del piquete; conviene medir con calibre.' });
+    var prev = h('div', { id: 'in-prev', role: 'status', style: 'margin-top:12px' }), msg = h('div', { role: 'status' }), bt = h('button', { class: 'btn', type: 'button', id: 'in-guardar' }, 'Guardar la inspección'), S = null;
+    function vanosTV() { return M.V.filter(function (v) { return v.tramo === +sTramo.value && v.via === sVia.value; }).sort(function (a, b) { return a.recorrido.localeCompare(b.recorrido) || a.ki - b.ki; }); }
+    function poner(s, hijos) { s.replaceChildren.apply(s, hijos); }
+    function llenarVias() {
+      var t = +sTramo.value;
+      poner(sVia, t ? UI.viasDelTramo(t).filter(function (vi) { return M.V.some(function (v) { return v.tramo === t && v.via === vi; }); }).map(function (vi) { return h('option', { value: vi }, UI.nombreVia(vi)); }) : []);
+      llenarPq();
+    }
+    function llenarPq() {
+      var porRec = {}, vs = vanosTV(); vs.forEach(function (v) { (porRec[v.recorrido] = porRec[v.recorrido] || []).push(v); });
+      var rs = Object.keys(porRec);
+      [sDesde, sHasta].forEach(function (s) {
+        poner(s, (rs.length ? [h('option', { value: '' }, 'Elegí…')] : []).concat(rs.map(function (r) {
+          var L = porRec[r], u = L[L.length - 1], ops = L.map(function (v) { return h('option', { value: r + '¦' + v.piquete_desde }, v.piquete_desde); }).concat([h('option', { value: r + '¦' + u.piquete_hasta }, u.piquete_hasta + ' (fin)')]);
+          return rs.length > 1 ? [h('optgroup', { label: r }, ops)] : ops;
+        }).reduce(function (a, b) { return a.concat(b); }, [])));
+      });
+      calcular();
+    }
+    function km(val, m, que) {
+      var p = val.split('¦'), vs = M.RV[p[0] + '|' + sVia.value] || [], v = vs.filter(function (x) { return x.piquete_desde === p[1] && !x.fuera; })[0];
+      if (m == null) m = 0;
+      if (isNaN(m) || m < 0) return { error: que + ': los metros no se entienden (0 o más; coma o punto para decimales).' };
+      if (v) {
+        var L = (v.kf - v.ki) * 1000;
+        return m > L + 0.5 ? { error: que + ': ' + UI.num(m, 1) + ' m desde ' + p[1] + ' se pasa del vano (mide ' + UI.num(L, 1) + ' m). Usá el piquete siguiente.' } : { rec: p[0], cod: p[1], m: m, km: v.ki + m / 1000 };
+      }
+      var u = vs.filter(function (x) { return x.piquete_hasta === p[1]; }).pop();
+      if (m > 0) return { error: que + ': ' + p[1] + ' es el fin del tramo en esta vía; poné 0 m o el piquete anterior.' };
+      return u ? { rec: p[0], cod: p[1], m: 0, km: u.kf } : { error: que + ': el piquete ' + p[1] + ' no está en la planilla vigente para esta vía.' };
+    }
+    function calcular() {
+      S = null;
+      if (!sDesde.value || !sHasta.value) { prev.replaceChildren(h('p', { class: 'nota' }, 'Elegí el sector que se inspeccionó.')); return; }
+      var a = km(sDesde.value, numero(mDesde.value), 'Desde'), b = km(sHasta.value, numero(mHasta.value), 'Hasta');
+      var e = a.error || b.error || (a.rec !== b.rec ? 'Los dos piquetes tienen que ser de la misma hoja de la planilla.' : null) ||
+        (b.km <= a.km ? 'El sector tiene que ir de menor a mayor progresiva: «hasta» (' + UI.km(b.km) + ') queda antes o igual que «desde» (' + UI.km(a.km) + ').' : null) ||
+        (b.km - a.km > 10 ? 'El sector mide más de 10 km: partilo en varias inspecciones.' : null);
+      if (e) { prev.replaceChildren(UI.mensaje('error', e)); return; }
+      S = { recorrido: a.rec, via: sVia.value, piquete_desde: a.cod, m_desde: a.m, piquete_hasta: b.cod, m_hasta: b.m };
+      var vs = M.RV[a.rec + '|' + sVia.value].filter(function (v) { return !v.fuera && v.ki < b.km - 0.0005 && v.kf > a.km + 0.0005; });
+      var mal = vs.filter(function (v) { return v.estado === 'critico' || v.estado === 'alerta' || v.revisar; });
+      prev.replaceChildren(UI.card('Qué vanos toca', UI.plural(vs.length, 'vano') + ' · ' + UI.num((b.km - a.km) * 1000, 0) + ' m',
+        h('div', { class: 'rd-peq' }, vs.slice(0, 12).map(function (v, i) { return [i ? ', ' : '', h('span', { class: 'mono' }, v.piquete_desde), ' ', UI.chipEstado(v.estado)]; }), vs.length > 12 ? ' … y ' + (vs.length - 12) + ' más' : ''),
+        mal.length ? h('div', { class: 'rd-aviso', style: 'margin-top:8px' }, h('b', null, UI.plural(mal.length, 'vano', 'vanos') + ' en crítico, en alerta o con un dato a confirmar (⚑): '), 'siguen igual después de guardar. Para cambiarlos hace falta medir con calibre.') : null,
+        b.km - a.km > 2 ? h('div', { class: 'rd-aviso', style: 'margin-top:8px' }, h('b', null, 'El sector mide más de 2 km. '), 'Revisá los piquetes antes de guardar.') : null));
+    }
+    sTramo.addEventListener('change', llenarVias); sVia.addEventListener('change', llenarPq);
+    [sDesde, sHasta].forEach(function (x) { x.addEventListener('change', calcular); });
+    [mDesde, mHasta].forEach(function (x) { x.addEventListener('input', calcular); });
+    [inFecha, inQuien, inVio].forEach(function (x) { x.addEventListener('input', function () { msg.replaceChildren(); }); });
+    bt.addEventListener('click', async function () {
+      calcular();
+      var e = !S ? 'Revisá el sector.' : !inFecha.value ? 'Falta la fecha de la inspección.' : inQuien.value.trim().length < 3 ? 'Falta quién inspeccionó.' : inVio.value.trim().length < 10 ? 'Escribí qué se vio (mínimo 10 caracteres).' : null;
+      if (e) { msg.replaceChildren(UI.mensaje('error', e)); return; }
+      bt.disabled = true; msg.replaceChildren(h('div', { class: 'cargando' }, 'Guardando…'));
+      var r = await Conexion.rpc('registrar_inspeccion', { datos: Object.assign({}, S, { fecha: inFecha.value, inspecciono: inQuien.value.trim(), que_se_vio: inVio.value.trim() }) });
+      if (r.error) { bt.disabled = false; msg.replaceChildren(UI.mensaje('error', /Could not find/i.test(r.error) || (r.errorCrudo && r.errorCrudo.code === 'PGRST202') ? 'Falta correr en Supabase el script 23 (base/23_inspeccion.sql).' : errorBase(r.error))); return; }
+      T().limpiarCache(); if (App.contarPendientes) App.contarPendientes();
+      UI.toast('Inspección guardada: ' + UI.plural(r.datos.vanos, 'vano') + '. El estado no cambia.');
+      location.hash = '#/campo/inspeccion/' + r.datos.id;
+    });
+    llenarVias();
+    if (C) {
+      sVia.value = C.via; llenarPq();
+      sDesde.value = C.rec + '¦' + C.foco[0].piquete_desde; sHasta.value = C.rec + '¦' + C.foco[C.foco.length - 1].piquete_hasta; calcular();
+    }
+    ctx.el.replaceChildren(
+      h('div', { class: 'rd-cab' }, h('div', null, h('h1', null, 'Informar inspección visual'), h('p', { class: 'sub' }, C ? C.nom + ' · Tramo ' + C.tramo + ' · ' + UI.nombreVia(C.via) : 'Recorrida de la guardia sin calibre, en cualquier sector')),
+        h('div', { class: 'acciones rd-acc' }, h('a', { class: 'btn sec chico', href: C ? C.back : '#/campo' }, '← Volver'), Ayuda.boton('inspeccion', 'Ayuda: informar una inspección'))),
+      h('div', { class: 'rd-aviso' }, h('b', null, 'Es lo que se vio, no una medición. '), 'No cambia el estado de los vanos ni cierra los datos a confirmar (⚑) ni los pedidos. Si se midió con calibre, cargalo como verificación.'),
+      UI.card('Dónde', null, h('div', { class: 'rd-form' },
+        h('label', { for: 'in-tramo' }, 'Tramo', sTramo), h('label', { for: 'in-via' }, 'Vía', sVia),
+        h('label', { for: 'in-desde' }, 'Desde el piquete', h('div', { class: 'cf-pqm' }, sDesde, h('span', null, '+'), mDesde, h('span', null, 'm'))),
+        h('label', { for: 'in-hasta' }, 'hasta el piquete', h('div', { class: 'cf-pqm' }, sHasta, h('span', null, '+'), mHasta, h('span', null, 'm')))), prev),
+      UI.card('La inspección', null, h('div', { class: 'rd-form' },
+        h('label', { for: 'in-fecha' }, 'Fecha', inFecha), h('label', { for: 'in-quien' }, 'Quién inspeccionó', inQuien),
+        h('label', { for: 'in-vio', class: 'ancho' }, 'Qué se vio', inVio))),
+      h('div', { class: 'acciones' }, bt), msg);
+  }
+
+  async function pDetIns(ctx) {
+    ctx.miga([{ texto: 'En campo', ruta: '#/campo' }, { texto: 'Inspección N° ' + ctx.params.id }]);
+    var x = await leerRegistro(ctx, 'inspeccion'); if (!x) return;
+    ctx.titulo('Inspección N° ' + x.id);
+    var ref = await ctx.ref(), r = await Mo.cargar(ref);
+    if (!ctx.vigente()) return;
+    if (r.error) return Pantallas.errorBase(ctx, r.error);
+    var vs = (r.M.RV[x.recorrido + '|' + x.via] || []).filter(function (v) { return !v.fuera && v.ki < +x.km_hasta - 0.0005 && v.kf > +x.km_desde + 0.0005; });
+    var graf = vs.length ? Grafico.crear({ M: r.M, rec: x.recorrido, via: x.via, ki: vs[0].ki - 0.01, kf: vs[vs.length - 1].kf + 0.01, sec: vs[0].seccion, sector: [+x.km_desde, +x.km_hasta], sinLeyenda: !ctx.tec }) : null;
+    ctx.el.replaceChildren(
+      cabDet(x, 'Inspección visual N° ' + x.id),
+      x.estado === 'anulada' ? UI.mensaje('error', 'Anulada: no se muestra en la ficha ni en el gráfico.') : null,
+      UI.card('Datos', bloqueVisto(ctx, x), datosComunes(x, [h('dt', null, 'Inspeccionó'), h('dd', null, x.quien || '—'), h('dt', null, 'Qué se vio'), h('dd', { style: 'white-space:pre-wrap' }, x.nota || '—')]),
+        h('p', { class: 'nota' }, 'Sin calibre: no mide el hilo, no cambia el estado de los vanos ni cierra datos a confirmar (⚑) ni pedidos.')),
+      graf ? UI.card('Gráfico', 'sector inspeccionado sombreado', graf) : null,
+      UI.card('Vanos del sector', UI.plural(vs.length, 'vano'), h('ul', { class: 'lista-vanos' }, vs.map(function (v) {
+        return h('li', null, h('a', { href: T().rutaVano(v) }, h('span', { class: 'lv-n' }, v.piquete_desde + ' → ' + v.piquete_hasta), ' ', UI.chipEstado(v.estado), v.val != null ? h('span', { class: 'nota' }, ' · ' + UI.mm(v.val)) : null));
+      }))),
+      bloqueAnular(ctx, x, 'anular_inspeccion'));
+  }
+
+  // ------------------------------------------------------------------
   // Listado «En campo»
   // ------------------------------------------------------------------
   function quien(x) { return [x.cargo_nombre || '—', x.cargo_cargo ? h('div', { class: 'rd-peq' }, (CARGO_N[x.cargo_cargo] || x.cargo_cargo) + (x.cargo_base ? ' · ' + x.cargo_base : '')) : null]; }
@@ -9591,7 +9783,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   async function pLista(ctx) {
     ctx.miga([{ texto: 'En campo' }]);
     var adm = Conexion.puede(ctx.sesion, 'administrar'), q = ctx.query;
-    ctx.el.replaceChildren(UI.encabezado('En campo', 'Verificaciones con calibre e intervenciones informadas por operadores y administradores.'), h('div', { class: 'cargando' }, 'Leyendo…'));
+    var subt = 'Verificaciones con calibre, inspecciones visuales e intervenciones informadas por operadores y administradores.';
+    ctx.el.replaceChildren(UI.encabezado('En campo', subt), h('div', { class: 'cargando' }, 'Leyendo…'));
     var rp = Conexion.leer('v_pedido_verificacion', { orden: ['pedido_en', false], limite: 500 });   // c48 (sin el script 18: sin tarjeta)
     var r = await Conexion.leer('v_campo', { orden: ['cargo_en', false], limite: 1000 });
     rp = await rp;
@@ -9609,13 +9802,14 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     });
     function ir(k, v) { var n = Object.assign({ tipo: tipo, tramo: tramo, ver: ver }, {}); n[k] = v; location.hash = '#/campo?' + Object.keys(n).filter(function (z) { return n[z]; }).map(function (z) { return z + '=' + encodeURIComponent(n[z]); }).join('&'); }
     var tramos = []; todo.forEach(function (x) { if (x.tramo != null && tramos.indexOf(x.tramo) < 0) tramos.push(x.tramo); }); tramos.sort(function (a, b) { return a - b; });
-    var sT = h('select', { 'aria-label': 'Tipo' }, [['', 'Todo'], ['verificacion', 'Verificaciones con calibre'], ['intervencion', 'Intervenciones']].map(function (o) { return h('option', { value: o[0], selected: o[0] === tipo ? true : null }, o[1]); }));
+    var sT = h('select', { 'aria-label': 'Tipo' }, [['', 'Todo'], ['verificacion', 'Verificaciones con calibre'], ['inspeccion', 'Inspecciones visuales'], ['intervencion', 'Intervenciones']].map(function (o) { return h('option', { value: o[0], selected: o[0] === tipo ? true : null }, o[1]); }));
     var sTr = h('select', { 'aria-label': 'Tramo' }, h('option', { value: '' }, 'Todos los tramos'), tramos.map(function (t) { return h('option', { value: String(t), selected: String(t) === tramo ? true : null }, 'Tramo ' + t); }));
     var sV = h('select', { 'aria-label': 'Cuáles' }, [['vigentes', 'Vigentes'], adm ? ['sinver', 'Sin ver por un administrador'] : null, ['anuladas', 'Anuladas'], ['todas', 'Todas']].filter(Boolean).map(function (o) { return h('option', { value: o[0], selected: o[0] === ver ? true : null }, o[1]); }));
     sT.addEventListener('change', function () { ir('tipo', sT.value); }); sTr.addEventListener('change', function () { ir('tramo', sTr.value); }); sV.addEventListener('change', function () { ir('ver', sV.value); });
     var filas = lista.map(function (x) {
       var res = x.tipo_registro === 'verificacion'
         ? [UI.plural(+x.n_vanos, 'vano') + ' · mín. ' + mm(x.valor_min_mm) + ' mm', +x.n_cambian ? h('div', null, h('span', { class: 'chip vig' }, UI.plural(+x.n_cambian, 'cambia', 'cambian') + ' de estado')) : null, +x.n_cerradas ? h('div', { class: 'rd-peq' }, UI.plural(+x.n_cerradas, '⚑ cerrado', '⚑ cerrados')) : null]
+        : x.tipo_registro === 'inspeccion' ? [UI.plural(+x.n_vanos, 'vano'), h('div', { class: 'rd-peq' }, (x.quien ? x.quien + ': ' : '') + '«' + (String(x.nota || '').length > 140 ? x.nota.slice(0, 140) + '…' : x.nota || '') + '»')]   // c68
         : UI.plural(+x.n_vanos, 'vano marcado', 'vanos marcados');
       var est = x.estado === 'anulada' ? h('span', { class: 'chip desc' }, 'anulada') : x.visto_en ? h('span', { class: 'nota' }, 'vista por ' + (x.visto_nombre || 'un administrador')) : h('span', { class: 'chip flag' }, 'sin ver');
       var tr = h('tr', { 'data-go': rutaDet(x), tabindex: '0' },
@@ -9634,21 +9828,22 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       marcar.addEventListener('click', async function () {
         marcar.disabled = true;
         var v = sinVer.filter(function (x) { return x.tipo_registro === 'verificacion'; }).map(function (x) { return x.id; }), iv = sinVer.filter(function (x) { return x.tipo_registro === 'intervencion'; }).map(function (x) { return x.id; });
-        var rs = await Promise.all([v.length ? Conexion.rpc('marcar_visto', { registro: 'verificacion', ids: v }) : { error: null }, iv.length ? Conexion.rpc('marcar_visto', { registro: 'intervencion', ids: iv }) : { error: null }]);
+        var ins = sinVer.filter(function (x) { return x.tipo_registro === 'inspeccion'; }).map(function (x) { return x.id; });   // c68
+        var rs = await Promise.all([v.length ? Conexion.rpc('marcar_visto', { registro: 'verificacion', ids: v }) : { error: null }, iv.length ? Conexion.rpc('marcar_visto', { registro: 'intervencion', ids: iv }) : { error: null }, ins.length ? Conexion.rpc('marcar_visto', { registro: 'inspeccion', ids: ins }) : { error: null }]);
         var e = rs.map(function (z) { return z.error; }).filter(Boolean)[0];
         if (e) { UI.toast(errorBase(e)); marcar.disabled = false; return; }
         App.contarPendientes(); App.navegar();
       });
     }
     ctx.el.replaceChildren(
-      UI.encabezado('En campo', 'Verificaciones con calibre e intervenciones informadas por operadores y administradores.'),
+      UI.encabezado('En campo', subt),
       rp.error ? null : tarjetaPedidos(ctx, rp.datos, q.ped === 'todos'),   // c48
-      h('div', { class: 'selects acciones' }, sT, sTr, sV, Ayuda.boton('campo', 'Ayuda: En campo')),
+      h('div', { class: 'selects acciones' }, sT, sTr, sV, Conexion.puede(ctx.sesion, 'informar') ? h('a', { class: 'btn chico', href: '#/campo/inspeccion/nueva' }, 'Informar inspección') : null, Ayuda.boton('campo', 'Ayuda: En campo')),
       adm && sinVer.length ? h('div', { class: 'rd-aviso' }, h('b', null, UI.plural(sinVer.length, 'registro', 'registros') + ' sin ver por un administrador. '), 'Revisá en especial los que cambian el estado de un vano.') : null,
       UI.card(null, null, lista.length ? T().tabla([{ t: 'Fecha' }, { t: 'Qué' }, { t: 'Dónde' }, { t: 'Resultado' }, { t: 'Cargó' }, { t: 'Estado' }], filas, 'cf-lista')
-        : h('p', { class: 'nota', style: 'margin:0' }, todo.length ? 'Nada con estos filtros.' : 'Todavía no se cargó ninguna verificación ni intervención. Se informan desde la ficha de un vano o la pantalla de un cantón.'),
+        : h('p', { class: 'nota', style: 'margin:0' }, todo.length ? 'Nada con estos filtros.' : 'Todavía no se cargó nada en campo. Se informa desde la ficha de un vano o la pantalla de un cantón.'),
         marcar ? h('div', { class: 'acciones' }, marcar) : null),
-      h('p', { class: 'nota' }, 'Para informar: entrá a la ficha de un vano o a la pantalla de un cantón y tocá «Informar verificación» o «Informar intervención».'));
+      h('p', { class: 'nota' }, 'Para informar: entrá a la ficha de un vano o a la pantalla de un cantón y tocá «Informar verificación», «Informar inspección» o «Informar intervención». Una inspección de cualquier otro sector se carga con el botón de arriba.'));
   }
 
   // ------------------------------------------------------------------
@@ -10050,7 +10245,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       App.navegar();
     });
     return h('details', { class: 'card cf-anular' }, h('summary', null, 'Anular (si se cargó mal)'),
-      h('p', { class: 'nota' }, 'Anular no borra: queda registrado quién la anuló, cuándo y por qué. Los vanos vuelven al estado anterior. Para corregir un valor, anulá y cargá de nuevo.'),
+      h('p', { class: 'nota' }, 'Anular no borra: queda registrado quién la anuló, cuándo y por qué. ' + (x.tipo_registro === 'inspeccion' ? 'Deja de verse en la ficha y en el gráfico. Para corregirla, anulá y cargá de nuevo.' : 'Los vanos vuelven al estado anterior. Para corregir un valor, anulá y cargá de nuevo.')),
       h('div', { class: 'rd-form' }, h('label', { for: 'cf-motivo', class: 'ancho' }, 'Motivo', ta)), h('div', { class: 'acciones' }, bt), msg);
   }
   function bloqueVisto(ctx, x) {
@@ -10083,7 +10278,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var r = await Conexion.leer('v_campo', { filtros: [['eq', 'tipo_registro', tipo], ['eq', 'id', Number(ctx.params.id)]] });
     if (!ctx.vigente()) return null;
     if (r.error) { Pantallas.errorBase(ctx, r.error); return null; }
-    if (!r.datos.length) { Pantallas.noEncontrada(ctx, 'No existe ' + (tipo === 'verificacion' ? 'la verificación' : 'la intervención') + ' N° ' + ctx.params.id + '.'); return null; }
+    if (!r.datos.length) { Pantallas.noEncontrada(ctx, 'No existe ' + (tipo === 'verificacion' ? 'la verificación' : tipo === 'inspeccion' ? 'la inspección' : 'la intervención') + ' N° ' + ctx.params.id + '.'); return null; }
     return r.datos[0];
   }
 
@@ -10161,7 +10356,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   // ------------------------------------------------------------------
   function botones(ctx, rutaBase, sufijo) {
     var b = [];
-    if (Conexion.puede(ctx.sesion, 'informar')) b.push(h('a', { class: 'btn sec chico', href: rutaBase + '/verificar' + (sufijo || '') }, 'Informar verificación'), h('a', { class: 'btn sec chico', href: rutaBase + '/intervencion' + (sufijo || '') }, 'Informar intervención'));
+    if (Conexion.puede(ctx.sesion, 'informar')) b.push(h('a', { class: 'btn sec chico', href: rutaBase + '/verificar' + (sufijo || '') }, 'Informar verificación'), h('a', { class: 'btn sec chico', href: rutaBase + '/inspeccion' + (sufijo || '') }, 'Informar inspección'), h('a', { class: 'btn sec chico', href: rutaBase + '/intervencion' + (sufijo || '') }, 'Informar intervención'));
     if (Conexion.puede(ctx.sesion, 'pedir')) b.push(h('a', { class: 'btn sec chico', href: rutaBase + '/pedir' + (sufijo || '') }, 'Pedir verificación'));   // c48
     return b.length ? b : null;
   }
@@ -10175,8 +10370,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       r.datos.length ? h('ul', { class: 'avisos' }, r.datos.map(function (x) {
         return h('li', { class: 'av ' + (x.estado === 'anulada' ? 'desc' : x.tipo_registro === 'intervencion' ? 'hilo' : '') },
           h('a', { href: rutaDet(x) }, h('b', null, (TIPO_N[x.tipo] || x.tipo) + ' · ' + UI.fecha(x.fecha))),
-          ' · ' + (x.cargo_nombre || '—') + (x.tipo_registro === 'verificacion' ? ' · ' + UI.plural(+x.n_lecturas, 'lectura') + ', mínimo ' + mm(x.valor_min_mm) + ' mm' : x.nota ? ' · ' + x.nota : '') + (x.estado === 'anulada' ? ' · anulada' : ''));
-      })) : h('p', { class: 'nota', style: 'margin:0' }, 'Todavía no se informó ninguna verificación ni intervención en este vano.'),
+          ' · ' + (x.tipo_registro === 'inspeccion' ? x.quien || '—' : x.cargo_nombre || '—') + (x.tipo_registro === 'verificacion' ? ' · ' + UI.plural(+x.n_lecturas, 'lectura') + ', mínimo ' + mm(x.valor_min_mm) + ' mm' : x.nota ? ' · ' + x.nota : '') + (x.estado === 'anulada' ? ' · anulada' : ''));
+      })) : h('p', { class: 'nota', style: 'margin:0' }, 'Todavía no se informó nada en campo en este vano.'),
       info ? h('div', { class: 'acciones' }, botones(ctx, Rutas.hacia('vano', UI.viaARuta(v.via), v.piquete_desde), Number(String(v.piquete_desde).split('-')[0]) !== Number(v.tramo) ? '?hasta=' + encodeURIComponent(v.piquete_hasta) : '')) : null);
   }
 
@@ -10184,6 +10379,10 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   Rutas.definir('/vano/:via/:piquete/intervencion', { pantalla: pIntervencion, titulo: 'Informar intervención', pestana: 'campo', requiere: 'usuario' });
   Rutas.definir('/tramo/:tramo/:via/canton/:canton/verificar', { pantalla: pVerificar, titulo: 'Informar verificación', pestana: 'campo', requiere: 'usuario' });
   Rutas.definir('/tramo/:tramo/:via/canton/:canton/intervencion', { pantalla: pIntervencion, titulo: 'Informar intervención', pestana: 'campo', requiere: 'usuario' });
+  Rutas.definir('/campo/inspeccion/nueva', { pantalla: pInspeccion, titulo: 'Informar inspección', pestana: 'campo', requiere: 'usuario' });   // c68 (antes que /:id)
+  Rutas.definir('/vano/:via/:piquete/inspeccion', { pantalla: pInspeccion, titulo: 'Informar inspección', pestana: 'campo', requiere: 'usuario' });
+  Rutas.definir('/tramo/:tramo/:via/canton/:canton/inspeccion', { pantalla: pInspeccion, titulo: 'Informar inspección', pestana: 'campo', requiere: 'usuario' });
+  Rutas.definir('/campo/inspeccion/:id', { pantalla: pDetIns, titulo: 'Inspección', pestana: 'campo', requiere: 'usuario' });
   Rutas.definir('/vano/:via/:piquete/pedir', { pantalla: pPedir, titulo: 'Pedir verificación', pestana: 'campo', requiere: 'usuario' });   // c48
   Rutas.definir('/tramo/:tramo/:via/canton/:canton/pedir', { pantalla: pPedir, titulo: 'Pedir verificación', pestana: 'campo', requiere: 'usuario' });
   Rutas.definir('/vano/:via/:piquete/descartar', { pantalla: pDescartar, titulo: 'Pedir descartar la alarma', pestana: 'campo', requiere: 'usuario' });   // c59
@@ -11088,7 +11287,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
 
   var TABLA = {
     medicion: 'Mediciones', archivo_fuente: 'Excel registrados', anomalia: 'Revisión', verificacion: 'Calibre',
-    evento_hilo: 'Intervenciones', pedido_verificacion: 'Pedidos', descarte_lectura: 'Alarmas descartadas', perfil: 'Usuarios', umbral: 'Umbrales',
+    evento_hilo: 'Intervenciones', inspeccion: 'Inspecciones', pedido_verificacion: 'Pedidos', descarte_lectura: 'Alarmas descartadas', perfil: 'Usuarios', umbral: 'Umbrales',
     version_piquetes: 'Planilla', limite_tramo: 'Límites de tramos', cambio_seccion: 'Cambio de sección',
     zona_sin_lectura: 'Zonas sin lectura', aviso: 'Avisos',
     referencia_alineacion: 'Referencias de alineación', alineacion_medicion: 'Alineación de mediciones',   // c51
@@ -11099,7 +11298,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     { k: '', t: 'Todo' },
     { k: 'mediciones', t: 'Mediciones y Excel', tablas: ['medicion', 'archivo_fuente', 'alineacion_medicion', 'aviso_publicacion', 'aviso_mail'] },
     { k: 'revision', t: 'Revisión de lecturas', tablas: ['anomalia'] },
-    { k: 'campo', t: 'En campo (calibre, intervenciones, pedidos)', tablas: ['verificacion', 'evento_hilo', 'pedido_verificacion', 'descarte_lectura'] },
+    { k: 'campo', t: 'En campo (calibre, inspecciones, intervenciones, pedidos)', tablas: ['verificacion', 'inspeccion', 'evento_hilo', 'pedido_verificacion', 'descarte_lectura'] },
     { k: 'usuarios', t: 'Usuarios', tablas: ['perfil', 'uso_lector'] },
     { k: 'config', t: 'Configuración (umbrales, planilla, límites, zonas, avisos, referencias)', tablas: ['umbral', 'version_piquetes', 'limite_tramo', 'cambio_seccion', 'zona_sin_lectura', 'aviso', 'referencia_alineacion'] }
   ];
@@ -11328,6 +11527,13 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       if (cambio('version_piquetes_id')) return 'Pasó ' + ve + ' a la planilla nueva.';
       return 'Modificó ' + ve + ': ' + campos.join(', ') + '.';
     }
+    if (t === 'inspeccion') {   // c68
+      var ins = 'la inspección visual' + id + lugar(r);
+      if (op === 'INSERT') return 'Cargó ' + ins + ', del ' + UI.fecha(r.fecha) + (r.inspecciono ? ' por ' + r.inspecciono : '') + ': «' + (r.que_se_vio || '') + '».';
+      if (cambio('anulo_en') && r.anulo_en) return 'Anuló ' + ins + '. Motivo: «' + (r.motivo_anulacion || '') + '».';
+      if (cambio('visto_en') && r.visto_en) return 'Marcó como vista ' + ins + '.';
+      return 'Modificó ' + ins + ': ' + campos.join(', ') + '.';
+    }
     if (t === 'evento_hilo') {
       var tipo = TIPO_EV[r.tipo] || r.tipo, ev = (r.origen === 'sugerido' ? 'el posible ' : 'la intervención «') + tipo + (r.origen === 'sugerido' ? '' : '»') + id + lugar(r);
       if (op === 'INSERT') return r.origen === 'sugerido' ? 'La carga registró un posible ' + tipo + id + lugar(r) + ', a confirmar.' : 'Cargó ' + ev + (r.fecha ? ', del ' + UI.fecha(r.fecha) : '') + '.';
@@ -11502,7 +11708,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     });
 
     ctx.el.replaceChildren(
-      UI.encabezado('Auditoría', 'Quién hizo qué y cuándo: cargas, publicaciones, anulaciones, clasificaciones, calibre, intervenciones, pedidos, usuarios y configuración.'),
+      UI.encabezado('Auditoría', 'Quién hizo qué y cuándo: cargas, publicaciones, anulaciones, clasificaciones, calibre, inspecciones, intervenciones, pedidos, usuarios y configuración.'),
       soloLectura('La auditoría la escribe la base sola en cada cambio; nadie la puede modificar ni borrar desde la plataforma. Lo hecho con un script de la base (SQL Editor) o en la carga inicial figura «sin usuario».'),
       UI.card(null, null,
         h('div', { class: 'filtros' },
@@ -12477,7 +12683,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * ===================================================================== */
 (function (global) {
   'use strict';
-  var VERSION = { id: 'V1.014', tarea: 'c74', fecha: '15/12/2026', publicado: '2026-12-15T13:00' };
+  var VERSION = { id: 'V1.015', tarea: 'c68', fecha: '15/12/2026', publicado: '2026-12-15T14:00' };
   global.APP_VERSION = VERSION;
 
   var CADA_MS = 30 * 60 * 1000;
@@ -12604,7 +12810,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var adm = Conexion.puede(estado.sesion, 'administrar'), op = Conexion.puede(estado.sesion, 'informar');
     if (!op) { estado.campo = null; estado.campoDet = null; return; }
     var rs = await Promise.all([adm ? Conexion.rpc('pendientes_campo') : { datos: null }, Conexion.rpc('pendientes_verificacion')]);
-    var sinVer = rs[0].error || !rs[0].datos ? 0 : (rs[0].datos.verificaciones || 0) + (rs[0].datos.intervenciones || 0);
+    var sinVer = rs[0].error || !rs[0].datos ? 0 : (rs[0].datos.verificaciones || 0) + (rs[0].datos.intervenciones || 0) + (rs[0].datos.inspecciones || 0);   // c68
     var ped = rs[1].error || typeof rs[1].datos !== 'number' ? 0 : rs[1].datos;   // sin el script 18: 0
     estado.campoDet = { sinVer: sinVer, pedidos: ped };
     estado.campo = sinVer + ped || null;
@@ -12666,7 +12872,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       h('a', { href: '#/', class: on('inicio'), 'aria-current': cur('inicio') }, 'Inicio'),
       h('a', { href: '#/piquetes', class: on('piquetes'), 'aria-current': cur('piquetes') }, 'Por piquetes'),
       h('a', { href: '#/listados', class: on('listados'), 'aria-current': cur('listados') }, 'Listados'),
-      h('a', { href: '#/campo', class: on('campo'), 'aria-current': cur('campo'), title: 'Verificaciones con calibre e intervenciones' }, 'En campo', contadorCampo()),   // c29
+      h('a', { href: '#/campo', class: on('campo'), 'aria-current': cur('campo'), title: 'Verificaciones con calibre, inspecciones e intervenciones' }, 'En campo', contadorCampo()),   // c29
       op ? h('a', { href: '#/mediciones', class: on('mediciones'), 'aria-current': cur('mediciones') }, 'Mediciones') : null,   // s42: solo operadores y administradores
       // s42 (16/10): «Informes» sale del menú hasta c12 (la ruta #/informes sigue existiendo)
       op ? h('a', { href: '#/trabajo', class: on('trabajo'), 'aria-current': cur('trabajo') }, 'Trabajo', contador()) : null,
@@ -12697,7 +12903,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       return h('a', { href: href, class: pestanaActual === k ? 'on' : null, onclick: cerrarMas }, t, extra ? h('small', null, extra) : null);
     };
     document.getElementById('hoja-items').replaceChildren.apply(document.getElementById('hoja-items'), [
-      s && s.rol ? it('campo', 'En campo', '#/campo', 'verificaciones e intervenciones' + (estado.campo ? ' · ' + textoCampo() : '')) : null,   // c29
+      s && s.rol ? it('campo', 'En campo', '#/campo', 'verificaciones, inspecciones e intervenciones' + (estado.campo ? ' · ' + textoCampo() : '')) : null,   // c29
       Conexion.puede(s, 'clasificar') ? it('mediciones', 'Mediciones', '#/mediciones') : null,   // s42: solo operadores y administradores
       adm ? it('admin', 'Administración', '#/admin') : null,
       s && s.rol ? it('ayuda', 'Ayuda', '#/ayuda', 'cómo usar la plataforma') : null,   // c32
