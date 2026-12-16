@@ -659,6 +659,44 @@ ul.au-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; 
 .cf-pos { white-space: normal; text-align: right; }
 .cf-pos .rd-peq { display: block; }
 @media (min-width: 700px) { .cf-pos { text-align: left; } }
+
+/* ---------- c12 (16/12/2026): formato institucional de los informes ---------- */
+.inf-memb { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; border-bottom: 3px solid var(--celeste); padding-bottom: 10px; }
+.inf-inst { display: flex; align-items: center; gap: 12px; }
+.inf-inst img { height: 42px; width: auto; }
+.inf-inst b { display: block; font-weight: 700; font-size: 16px; color: var(--celeste-ink); }
+.inf-inst span { display: block; font-size: 12px; color: var(--muted); }
+.inf-memb dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 1px 8px; font-size: 12.5px; }
+.inf-memb dt { color: var(--muted); } .inf-memb dd { margin: 0; font-weight: 500; }
+.inf-tit > span { display: block; font-size: 13px; color: var(--muted); }
+.inf-tit p { margin: 2px 0 0; font-size: 14px; color: var(--muted); }
+.inf-frase { margin: 0; font-size: 15px; }
+.inf-t { font-size: 12.5px; } .inf-t th { white-space: normal; vertical-align: bottom; } .inf-t .inf-notas { min-width: 110px; white-space: normal; }
+.inf-t .inf-c { color: var(--crit); font-weight: 700; } .inf-t .inf-a { color: #8a5a00; font-weight: 700; }
+.inf-t .inf-total td { font-weight: 700; border-top: 2px solid var(--celeste-ink); }
+.inf-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.rd-form .inf-checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--fg); }
+.rd-form .inf-checks input { width: auto; }
+.inf-curva { display: grid; gap: 8px; min-width: 0; }
+.inf-firma { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 44px; font-size: 12.5px; }
+.inf-firma > div { display: grid; gap: 4px; } .inf-firma .raya { border-top: 1px solid #555; } .inf-firma span { color: var(--muted); }
+@media (max-width: 600px) { .inf-firma { gap: 20px; } }
+@page { size: A4; margin: 14mm 13mm 16mm;
+  @bottom-left { content: "Catenaria · Línea Roca · Desgaste del hilo de contacto"; font: 8pt Roboto, Arial, sans-serif; color: #6f6f6f; }
+  @bottom-right { content: "Página " counter(page) " de " counter(pages); font: 8pt Roboto, Arial, sans-serif; color: #6f6f6f; } }
+@media print {
+  .rd-hoja { -webkit-print-color-adjust: exact; print-color-adjust: exact; border-radius: 0; display: block; }
+  .rd-hoja > * + * { margin-top: 9px; } .rd-hoja > h3 { margin-top: 14px; }
+  .rd-hoja .rd-tw { overflow: visible; } .rd-hoja .rd-t { font-size: 8.5pt; width: 100%; } .rd-hoja .rd-t th, .rd-hoja .rd-t td { padding: 3px 5px; }
+  .rd-hoja thead { display: table-header-group; }
+  .rd-hoja dl.datos { grid-template-columns: max-content 1fr max-content 1fr; gap: 2px 12px; font-size: 9.5pt; } .rd-hoja .rd-valor b { font-size: 26pt; }
+  .rd-hoja a { color: inherit; text-decoration: none; }
+  .rd-hoja .rd-zfig svg { width: 100%; height: auto; }
+  .rd-hoja.inf-vano > * + * { margin-top: 6px; } .rd-hoja.inf-vano > h3 { margin-top: 9px; }
+  .rd-hoja.inf-vano .rd-zfig svg { max-height: 54mm; } .rd-hoja.inf-vano .inf-firma { margin-top: 34px; } .rd-hoja .inf-firma > div { gap: 1px; } .rd-hoja .rd-pedido { font-size: 10.5pt; padding: 7px 12px; }
+  .rd-hoja .inf-curva, .rd-hoja .rd-curva, .rd-hoja .rd-pedido, .rd-hoja .rd-aviso, .rd-hoja .inf-firma { break-inside: avoid; }
+  .rd-hoja .inf-firma { margin-top: 44px; }
+}
 </style>
 <script>
   /* Antes de que supabase-js lea y limpie la dirección: ¿venimos del link de
@@ -1684,23 +1722,24 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 </script>
 <script>/* js/exportar.js */
 /* =====================================================================
- * exportar.js — Excel de los listados y de las consultas (tarea c16)
- * SheetJS 0.18.5 alojado con la plataforma (vendor/xlsx.full.min.js), cargado solo
- * al tocar «Exportar a Excel». Solo ESCRIBE archivos: las fallas conocidas de
- * esa versión son al leer archivos ajenos, no aplican acá.
+ * exportar.js — Excel de listados, consultas e informes (c16; formato institucional desde c12, 16/12/2026)
+ * Arma el .xlsx directamente (OOXML): membrete, título, tabla con encabezado celeste, estados en color, filtro, encabezado
+ * fijo y hoja lista para imprimir (A4, ajustada al ancho, encabezado repetido y «Página N de M»). SheetJS 0.18.5 (vendor) no
+ * escribe estilos: de él se usa solo el compresor (XLSX.CFB) y se carga recién al tocar el botón. El importador no cambia.
  *
  *   await Exportar.excel('listado_criticos', [{
  *     nombre: 'Críticos',
- *     encabezado: ['Título', 'Filtros: …'],          renglones arriba de la tabla
+ *     encabezado: ['Título', 'Filtros: …'],          el primero es el título; los de pie() van debajo de la tabla
  *     columnas: [{ t: 'Vano', ancho: 22 }, { t: 'Valor (mm)', tipo: 'num', dec: 2 }, { t: 'Fecha', tipo: 'fecha' }],
  *     filas: [['7-21-5 → 7-21-7', 7.287, '2025-05-22'], …]
  *   }])
  * Tipos: texto (por defecto) · num (dec decimales) · fecha ('aaaa-mm-dd' → fecha de Excel dd-mm-aaaa) · pct (0–100)
  *        · link (el valor es la dirección; se muestra c.texto, ej. «Ver ficha»).
+ * Una columna que empieza con «Estado» pinta Crítico en rojo y Alerta en ámbar.
  * ===================================================================== */
 (function (global) {
   'use strict';
-  var VENDOR = 'vendor/xlsx.full.min.js';
+  var VENDOR = 'vendor/xlsx.full.min.js', ABAJO = '​';   // marca (invisible) de los renglones que van debajo de la tabla
 
   // 'aaaa-mm-dd' → número de serie de Excel (sin zona horaria)
   function serial(iso) {
@@ -1708,43 +1747,118 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     if (!m) return null;
     return (Date.UTC(+m[1], +m[2] - 1, +m[3]) - Date.UTC(1899, 11, 30)) / 86400000;
   }
+  function esc(t) {
+    return String(t).slice(0, 32000).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function colL(j) { var s = ''; j++; while (j > 0) { var r = (j - 1) % 26; s = String.fromCharCode(65 + r) + s; j = (j - 1 - r) / 26; } return s; }
 
-  function hoja(X, h) {
-    var aoa = [], fila0;
-    (h.encabezado || []).forEach(function (t) { aoa.push([t]); });
-    if (aoa.length) aoa.push([]);
-    fila0 = aoa.length;
-    aoa.push(h.columnas.map(function (c) { return c.t; }));
-    h.filas.forEach(function (f) { aoa.push(f.map(function (v) { return v == null || v === '' ? null : v; })); });
-    var ws = X.utils.aoa_to_sheet(aoa);
-    // Tipos y formatos por columna
-    h.columnas.forEach(function (c, j) {
-      for (var i = 0; i < h.filas.length; i++) {
-        var ref = X.utils.encode_cell({ r: fila0 + 1 + i, c: j }), cel = ws[ref], v = h.filas[i][j];
-        if (v == null || v === '') { delete ws[ref]; continue; }
-        if (c.tipo === 'num' || c.tipo === 'pct') {
-          var n = Number(v);
-          if (isFinite(n)) ws[ref] = { t: 'n', v: n, z: c.tipo === 'pct' ? '0" %"' : (c.dec ? '0.' + new Array(c.dec + 1).join('0') : '0') };
-        } else if (c.tipo === 'fecha') {
-          var s = serial(v);
-          if (s != null) ws[ref] = { t: 'n', v: s, z: 'dd-mm-yyyy' };
-        } else if (c.tipo === 'link') {
-          ws[ref] = { t: 's', v: c.texto || 'Abrir', l: { Target: String(v) } };
-        } else if (cel) cel.t = 's';
-      }
+  // ---------- Estilos (los mismos para todas las hojas) ----------
+  var FUENTES = { normal: '<sz val="10"/><color rgb="FF222222"/>', area: '<b/><sz val="9"/><color rgb="FF6F6F6F"/>', titulo: '<b/><sz val="13"/><color rgb="FF12384D"/>', nota: '<sz val="9"/><color rgb="FF6F6F6F"/>',
+                  cab: '<b/><sz val="10"/><color rgb="FF12384D"/>', link: '<u/><sz val="10"/><color rgb="FF1F6FB3"/>', crit: '<b/><sz val="10"/><color rgb="FFB71C1C"/>', alerta: '<b/><sz val="10"/><color rgb="FF8A5A00"/>' };
+  var RELLENOS = { no: '<patternFill patternType="none"/>', gris: '<patternFill patternType="gray125"/>', cab: '<patternFill patternType="solid"><fgColor rgb="FFA9D5EA"/><bgColor indexed="64"/></patternFill>',
+                   crit: '<patternFill patternType="solid"><fgColor rgb="FFFDE7E7"/><bgColor indexed="64"/></patternFill>', alerta: '<patternFill patternType="solid"><fgColor rgb="FFFFF3DC"/><bgColor indexed="64"/></patternFill>' };
+  var NF = Object.keys(FUENTES), NR = Object.keys(RELLENOS);
+  function Estilos() {
+    var fmts = [], xfs = [], idx = {};
+    function de(fuente, relleno, borde, fmt, al) {
+      var k = [fuente, relleno, borde, fmt, al].join('|');
+      if (idx[k] != null) return idx[k];
+      var nf = 0; if (fmt) { nf = fmts.indexOf(fmt); if (nf < 0) nf = fmts.push(fmt) - 1; nf += 164; }
+      xfs.push('<xf numFmtId="' + nf + '" fontId="' + NF.indexOf(fuente) + '" fillId="' + NR.indexOf(relleno) + '" borderId="' + (borde ? 1 : 0) + '" xfId="0"' + (nf ? ' applyNumberFormat="1"' : '') +
+        ' applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="' + (al === 'cab' ? 'center' : 'top') + '"' + (al === 'num' ? '' : ' wrapText="1"' + (borde && al !== 'cab' ? ' horizontal="left" indent="1"' : '')) + '/></xf>');
+      return (idx[k] = xfs.length - 1);
+    }
+    de('normal', 'no', 0, '', '');
+    var linea = function (n) { return '<' + n + ' style="thin"><color rgb="FFD0D5D8"/></' + n + '>'; };
+    return { de: de, xml: function () {
+      return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+        (fmts.length ? '<numFmts count="' + fmts.length + '">' + fmts.map(function (f, i) { return '<numFmt numFmtId="' + (164 + i) + '" formatCode="' + esc(f) + '"/>'; }).join('') + '</numFmts>' : '') +
+        '<fonts count="' + NF.length + '">' + NF.map(function (k) { return '<font>' + FUENTES[k] + '<name val="Calibri"/><family val="2"/></font>'; }).join('') + '</fonts>' +
+        '<fills count="' + NR.length + '">' + NR.map(function (k) { return '<fill>' + RELLENOS[k] + '</fill>'; }).join('') + '</fills>' +
+        '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>' + linea('left') + linea('right') + linea('top') + linea('bottom') + '<diagonal/></border></borders>' +
+        '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="' + xfs.length + '">' + xfs.join('') + '</cellXfs>' +
+        '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+    } };
+  }
+
+  // ---------- Una hoja ----------
+  function hoja(h, S) {
+    var C = h.columnas, nc = C.length, ult = colL(nc - 1), anchos = C.map(function (c) { return c.ancho || Math.max(10, String(c.t).length + 2); });
+    var total = anchos.reduce(function (a, b) { return a + b; }, 0), filas = [], unir = [], links = [], r = 0;
+    function txt(ref, v, s) { return '<c r="' + ref + '" s="' + s + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>'; }
+    function renglon(t, fuente, alto) {   // ocupa todo el ancho de la tabla; el alto se calcula porque Excel no ajusta solo las celdas unidas
+      r++;
+      var lineas = Math.max(1, Math.ceil(String(t).length * (fuente === 'titulo' ? 1.35 : 0.95) / Math.max(total, 20)));
+      filas.push('<row r="' + r + '" ht="' + (lineas * alto) + '" customHeight="1">' + txt('A' + r, t, S.de(fuente, 'no', 0, '', '')) + '</row>');
+      if (nc > 1) unir.push('A' + r + ':' + ult + r);
+    }
+    var enc = h.encabezado || [], abajo = enc.filter(function (t) { return String(t).charAt(0) === ABAJO; }), arriba = enc.filter(function (t) { return String(t).charAt(0) !== ABAJO; });
+    var I = global.Informe && Informe.INST;
+    renglon(I ? I.area + ' · ' + I.tema : 'Catenaria · Línea Roca', 'area', 13);
+    arriba.forEach(function (t, i) { renglon(t, i ? 'nota' : 'titulo', i ? 13 : 18); });
+    r++;   // renglón vacío
+    var f0 = ++r, lc = Math.max.apply(null, C.map(function (c, j) { return Math.ceil(String(c.t).length * 1.15 / anchos[j]); }));
+    filas.push('<row r="' + r + '" ht="' + Math.max(18, lc * 14) + '" customHeight="1">' + C.map(function (c, j) { return txt(colL(j) + f0, c.t, S.de('cab', 'cab', 1, '', 'cab')); }).join('') + '</row>');
+    h.filas.forEach(function (f) {
+      r++;
+      filas.push('<row r="' + r + '">' + C.map(function (c, j) {
+        var v = f[j], ref = colL(j) + r, t = /^Estado/.test(c.t) ? (/^Crítico/i.test(v || '') ? 'crit' : /^(En a|A)lerta/i.test(v || '') ? 'alerta' : null) : null, fu = t || 'normal', re = t || 'no';
+        if (v == null || v === '') return '<c r="' + ref + '" s="' + S.de('normal', 'no', 1, '', '') + '"/>';
+        if (c.tipo === 'num' || c.tipo === 'pct') { var n = Number(v); if (isFinite(n)) return '<c r="' + ref + '" s="' + S.de('normal', 'no', 1, c.tipo === 'pct' ? '0" %"' : (c.dec ? '0.' + new Array(c.dec + 1).join('0') : '0'), 'num') + '"><v>' + n + '</v></c>'; }
+        else if (c.tipo === 'fecha') { var s = serial(v); if (s != null) return '<c r="' + ref + '" s="' + S.de('normal', 'no', 1, 'dd-mm-yyyy', 'num') + '"><v>' + s + '</v></c>'; }
+        else if (c.tipo === 'link') { links.push([ref, String(v)]); return txt(ref, c.texto || 'Abrir', S.de('link', 'no', 1, '', '')); }
+        return txt(ref, v, S.de(fu, re, 1, '', ''));
+      }).join('') + '</row>');
     });
-    ws['!cols'] = h.columnas.map(function (c) { return { wch: c.ancho || Math.max(10, String(c.t).length + 2) }; });
-    // Filtro de Excel sobre la tabla
-    if (h.filas.length) ws['!autofilter'] = { ref: X.utils.encode_range({ s: { r: fila0, c: 0 }, e: { r: fila0 + h.filas.length, c: h.columnas.length - 1 } }) };
-    return ws;
+    var fN = r;
+    if (abajo.length) { r++; abajo.forEach(function (t) { renglon(t.slice(1), 'nota', 13); }); }
+    var filtro = h.filas.length && !h.sinFiltro ? 'A' + f0 + ':' + ult + fN : null;
+    return { f0: f0, filtro: filtro, ult: ult, links: links, xml: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+      '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:' + ult + r + '"/>' +
+      '<sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane ySplit="' + f0 + '" topLeftCell="A' + (f0 + 1) + '" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A' + (f0 + 1) + '" sqref="A' + (f0 + 1) + '"/></sheetView></sheetViews>' +
+      '<sheetFormatPr defaultRowHeight="14"/><cols>' + anchos.map(function (a, j) { return '<col min="' + (j + 1) + '" max="' + (j + 1) + '" width="' + a + '" customWidth="1"/>'; }).join('') + '</cols>' +
+      '<sheetData>' + filas.join('') + '</sheetData>' + (filtro ? '<autoFilter ref="' + filtro + '"/>' : '') +
+      (unir.length ? '<mergeCells count="' + unir.length + '">' + unir.map(function (u) { return '<mergeCell ref="' + u + '"/>'; }).join('') + '</mergeCells>' : '') +
+      (links.length ? '<hyperlinks>' + links.map(function (l, i) { return '<hyperlink ref="' + l[0] + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</hyperlinks>' : '') +
+      '<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="' + (total > 95 ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/>' +
+      '<headerFooter><oddFooter>&amp;L&amp;8' + esc(I ? I.area : 'Catenaria · Línea Roca').replace(/&amp;/g, '&amp;&amp;') + '&amp;R&amp;8Página &amp;P de &amp;N</oddFooter></headerFooter></worksheet>' };
+  }
+
+  function libro(X, hojas) {
+    var S = Estilos(), usados = {}, NS = 'http://schemas.openxmlformats.org/', cab = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    var H = hojas.map(function (h) {
+      var n = String(h.nombre).replace(/[\\\/?*\[\]:']/g, ' ').trim().slice(0, 31) || 'Hoja', k = n, i = 2;
+      while (usados[k.toLowerCase()]) k = n.slice(0, 28) + ' ' + i++;
+      usados[k.toLowerCase()] = 1; var x = hoja(h, S); x.nombre = k; return x;
+    });
+    var cfb = X.CFB.utils.cfb_new(), enc = new TextEncoder();
+    function add(ruta, t) { X.CFB.utils.cfb_add(cfb, '/' + ruta, enc.encode(t)); }
+    add('[Content_Types].xml', cab + '<Types xmlns="' + NS + 'package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
+      '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
+      H.map(function (x, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>');
+    add('_rels/.rels', cab + '<Relationships xmlns="' + NS + 'package/2006/relationships"><Relationship Id="rId1" Type="' + NS + 'officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    var dn = [];
+    H.forEach(function (x, i) { if (x.filtro) dn.push('<definedName name="_xlnm._FilterDatabase" localSheetId="' + i + '" hidden="1">\'' + esc(x.nombre) + "'!" + x.filtro.replace(/([A-Z]+)(\d+)/g, '$$$1$$$2') + '</definedName>'); });
+    H.forEach(function (x, i) { dn.push('<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">\'' + esc(x.nombre) + "'!$" + x.f0 + ':$' + x.f0 + '</definedName>'); });
+    add('xl/workbook.xml', cab + '<workbook xmlns="' + NS + 'spreadsheetml/2006/main" xmlns:r="' + NS + 'officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets>' +
+      H.map(function (x, i) { return '<sheet name="' + esc(x.nombre) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets><definedNames>' + dn.join('') + '</definedNames></workbook>');
+    add('xl/_rels/workbook.xml.rels', cab + '<Relationships xmlns="' + NS + 'package/2006/relationships">' + H.map(function (x, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
+      '<Relationship Id="rId' + (H.length + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>');
+    add('xl/styles.xml', S.xml());
+    H.forEach(function (x, i) {
+      add('xl/worksheets/sheet' + (i + 1) + '.xml', x.xml);
+      if (x.links.length) add('xl/worksheets/_rels/sheet' + (i + 1) + '.xml.rels', cab + '<Relationships xmlns="' + NS + 'package/2006/relationships">' + x.links.map(function (l, j) { return '<Relationship Id="rId' + (j + 1) + '" Type="' + NS + 'officeDocument/2006/relationships/hyperlink" Target="' + esc(l[1]) + '" TargetMode="External"/>'; }).join('') + '</Relationships>');
+    });
+    cfb.FullPaths.forEach(function (p, i) { if (/Sh33tJ5/.test(p)) X.CFB.utils.cfb_del(cfb, p); });   // marca propia del compresor
+    return X.CFB.write(cfb, { fileType: 'zip', type: 'array', compression: true });
   }
 
   async function excel(nombreArchivo, hojas) {
     var X = await UI.cargarScript(VENDOR, 'XLSX');
-    var wb = X.utils.book_new();
-    hojas.forEach(function (h) { X.utils.book_append_sheet(wb, hoja(X, h), String(h.nombre).replace(/[\\\/?*\[\]:]/g, ' ').slice(0, 31)); });
+    var datos = libro(X, hojas);
     var archivo = String(nombreArchivo).replace(/[^\w\-áéíóúñÁÉÍÓÚÑ]+/g, '_').replace(/_+/g, '_').replace(/^_|_$/g, '') + '_' + UI.hoyISO() + '.xlsx';
-    X.writeFile(wb, archivo, { compression: true });
+    var url = URL.createObjectURL(new Blob([new Uint8Array(datos)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), a = UI.h('a', { href: url, download: archivo, style: 'display:none' });
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
     return archivo;
   }
 
@@ -1760,21 +1874,71 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
     return b;
   }
 
-  // Encabezado común: qué es y cómo se calcula (para que el Excel se entienda solo)
-  function pie(ref) {
-    var u = [];
-    Object.keys(ref.perfiles || {}).sort().reverse().forEach(function (s) {
+  function umbrales(ref) {
+    return Object.keys(ref.perfiles || {}).sort().reverse().map(function (s) {
       var p = ref.perfiles[s];
-      u.push(s + ' mm²: nominal ' + UI.num(p.nominal, 2) + ' · alerta ' + (p.alerta != null ? UI.num(p.alerta, 2) : 'sin umbral') + ' · límite ' + UI.num(p.limite, 2));
-    });
+      return s + ' mm²: nominal ' + UI.num(p.nominal, 2) + ' · alerta ' + (p.alerta != null ? UI.num(p.alerta, 2) : 'sin umbral') + ' · límite ' + UI.num(p.limite, 2);
+    }).join(' | ');
+  }
+  // Notas comunes: qué es y cómo se calcula (para que el Excel se entienda solo). Desde c12 van debajo de la tabla.
+  function pie(ref) {
     return ['Generado el ' + UI.fecha(UI.hoyISO()) + ' desde la plataforma de desgaste (Geismar 201, Línea Roca). Planilla de piquetes: ' + (ref.versionVigente ? ref.versionVigente.archivo : '—') + '.',
-            'Umbrales vigentes (mm): ' + u.join(' | ') + '.',
-            'Estado actual de cada vano = última medición publicada que dio un valor válido en ese vano (cada vano tiene su propia fecha). Altura del hilo = lo que queda del hilo de contacto, en mm. Dato a confirmar = una sola lectura dio un valor bajo y todavía nadie confirmó si es real o un error del equipo; mientras tanto vale como está.'];
+            'Umbrales vigentes (mm): ' + umbrales(ref) + '.',
+            'Estado actual de cada vano = última medición publicada que dio un valor válido en ese vano (cada vano tiene su propia fecha). Altura del hilo = lo que queda del hilo de contacto, en mm. Dato a confirmar = una sola lectura dio un valor bajo y todavía nadie confirmó si es real o un error del equipo; mientras tanto vale como está.']
+      .map(function (t) { return ABAJO + t; });
   }
 
-  global.Exportar = { excel: excel, boton: boton, pie: pie, _serial: serial };
+  global.Exportar = { excel: excel, boton: boton, pie: pie, umbrales: umbrales, _serial: serial };
 })(window);
 
+
+</script>
+<script>/* js/informe.js */
+/* =====================================================================
+ * informe.js — Formato institucional de los informes (tarea c12, 16/12/2026)
+ * Membrete, firma e impresión, iguales para el informe de vano, cantón, tramo y listados.
+ * CUANDO LLEGUE EL MODELO OFICIAL (s13) se cambia solo INST: área, dependencia, logo (data:image/…) y pie.
+ * El pie con «Página N de M» de la hoja impresa está en app.css (@page).
+ * ===================================================================== */
+(function (global) {
+  'use strict';
+  var h = UI.h;
+  var INST = {
+    area: 'Catenaria · Línea Roca',
+    tema: 'Desgaste del hilo de contacto',
+    plataforma: 'Plataforma de Análisis y Gestión del Desgaste del Hilo de Contacto',
+    logo: null   // sin logo oficial hasta tener el modelo (s13)
+  };
+  var CARGO_N = { coordinacion: 'Coordinación', jefe_base: 'Jefe de base', asistente: 'Asistente técnico' };
+
+  // o: { tipo: 'Informe de tramo', titulo, sub, emite }
+  function membrete(o) {
+    return [h('header', { class: 'inf-memb' },
+        h('div', { class: 'inf-inst' }, INST.logo ? h('img', { src: INST.logo, alt: '' }) : null, h('div', null, h('b', null, INST.area), h('span', null, INST.plataforma))),
+        h('dl', null, h('dt', null, 'Emitido el'), h('dd', null, UI.fecha(UI.hoyISO())), o.emite ? [h('dt', null, 'Emitió'), h('dd', null, o.emite)] : null)),
+      h('div', { class: 'inf-tit' }, h('span', null, o.tipo), h('h2', { class: 'rd-h1' }, o.titulo), o.sub ? h('p', null, o.sub) : null)];
+  }
+  // Firma de quien emite y de quien recibe, para el papel
+  function firma(emite, ses) {
+    var cargo = ses && (ses.cargo || ses.base) ? [CARGO_N[ses.cargo] || ses.cargo, ses.base ? 'Base ' + ses.base : null].filter(Boolean).join(' · ') : '';
+    function caja(t, nombre, car) {
+      return h('div', null, h('div', { class: 'raya' }), h('b', null, t), h('span', null, 'Aclaración: ' + (nombre || '')), h('span', null, 'Cargo: ' + (car || '')), h('span', null, 'Fecha:'));
+    }
+    return h('div', { class: 'inf-firma' }, caja('Emitió', emite, cargo), caja('Recibió', '', ''));
+  }
+  // Imprime con un nombre de archivo útil: el navegador propone el título de la página como nombre del PDF
+  function imprimir(nombre) {
+    var antes = document.title;
+    function volver() { document.title = antes; global.removeEventListener('afterprint', volver); }
+    global.addEventListener('afterprint', volver);
+    document.title = String(nombre).replace(/[\\\/:*?"<>|]+/g, '-') + ' ' + UI.fecha(UI.hoyISO());
+    global.print();
+  }
+  function botonImprimir(nombre) {
+    return h('button', { class: 'btn chico', type: 'button', onclick: function () { imprimir(typeof nombre === 'function' ? nombre() : nombre); } }, 'Imprimir o guardar PDF');
+  }
+  global.Informe = { INST: INST, membrete: membrete, firma: firma, imprimir: imprimir, botonImprimir: botonImprimir };
+})(window);
 
 
 </script>
@@ -4848,21 +5012,11 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   }
 
   // ------------------------------------------------------------------
-  // P08 Informes (c12). P05 Consulta por piquetes, P06 Listados y P07 Mediciones: en piquetes.js,
+  // P08 Informes: informes.js (c12). P05 Consulta por piquetes, P06 Listados y P07 Mediciones: en piquetes.js,
   // listados.js y mediciones.js (c16).
   // ------------------------------------------------------------------
-  function simple(titulo, tarea, texto, sub) {
-    return async function (ctx) {
-      ctx.miga([{ texto: titulo }]);
-      ctx.el.replaceChildren(UI.encabezado(titulo, sub), UI.pendiente(tarea, texto),
-        UI.card('Mientras tanto', null, h('p', { style: 'margin:0' }, 'Cada listado y cada consulta por piquetes se exporta a Excel con el botón «Exportar a Excel».'),
-          h('div', { class: 'vias' }, h('a', { href: '#/listados' }, 'Listados'), h('a', { href: '#/piquetes' }, 'Consulta por piquetes'), ctx.tec ? h('a', { href: '#/mediciones' }, 'Mediciones') : null)));   // s42: Mediciones solo operadores
-    };
-  }
-
   // c23: Inicio es la Red del rediseño (red.js).
   void inicio;
-  Rutas.definir('/informes', { pantalla: simple('Informes', 'c12', 'Tramo, vía, período y contenido; PDF y Excel con formato institucional. Desde c23, el informe de vano o cantón (con texto para mail e impresión) se pide desde cada cantón y cada vano; los listados y la consulta por piquetes se exportan a Excel.'), titulo: 'Informes', pestana: 'informes' });
 
   // c73 (decisión 53, 14/12/2026): lo que está fuera de los límites de los tramos no aparece en ninguna pantalla.
   function fueraDeLimites(ctx, nombre, via) {
@@ -5246,7 +5400,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var tec = !!ctx.tec;   // s42 (perfiles): Consulta sin el subtítulo técnico (vía, sección, subestación, piquetes, km, vanos)
     var b = [cabecera('Tramo ' + x.num + ' · ' + t.desde + ' – ' + t.hasta, tec ? [h('b', null, VIA_N[via]), ' · ' + Mo.secTxt(vs) + (t.subestacion ? ' · ' + t.subestacion : '') + ' · piquetes ',
       h('span', { class: 'mono' }, pqs(vs[0].piquete_desde, vs[vs.length - 1].piquete_hasta)), ' · ' + km(vs[0].ki) + ' – ' + nf(vs[vs.length - 1].kf, 3) + ' · ' + nf(r.largo / 1000, 1) + ' km · ' + UI.plural(vs.length, 'vano')] : null,
-      null, selectorVias(x.num, x.vias, via))];
+      [boton('#/informes/tramo/' + x.num + '?via=' + UI.viaARuta(via), 'Informe del tramo', true)], selectorVias(x.num, x.vias, via))];
     (function () {   // c74: lo que muestra la plataforma en esta vía (limite_tramo, c39 / decisión 53)
       var l = vs.length ? Mo.limiteDe(M, vs[0].recorrido, via, x.num) : null;
       if (!l) return;
@@ -5553,16 +5707,14 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     var ses = ctx.sesion, emiteSes = ses ? (ses.nombre || ses.mail || '') : null;   // solo el nombre completo, sin el rol
     var inEm = h('input', { id: 'inf-emite', placeholder: 'Nombre y apellido', readonly: ses ? true : null, title: ses ? 'Usuario con sesión iniciada' : null }); inEm.value = ses ? emiteSes : FORM.emite;
     function emiteTxt() { return ses ? emiteSes : FORM.emite; }
-    var hoja = h('article', { class: 'rd-hoja' });
+    var hoja = h('article', { class: 'rd-hoja' + (esVano ? ' inf-vano' : '') });
     var motivoN = function () { return MOTIVOS.filter(function (m) { return m[0] === FORM.motivo; })[0][1]; };
     var atender = vs.filter(function (q) { return q.estado === 'critico' || q.estado === 'alerta' || q.revisar || (q.parcial && q.parcial.est && q.parcial.est !== 'normal') || q.zona_sin_lectura_id; });
-    var hoyTxt = UI.fecha(UI.hoyISO());
     var a = vs[0].ki, bkm = vs[vs.length - 1].kf;
     if (esVano) { var all = M.RV[v.recorrido + '|' + v.via]; a = all[Math.max(0, v.i - 2)].ki; bkm = all[Math.min(all.length - 1, v.i + 2)].kf; }
     var curvaInf = Grafico.crear({ M: M, rec: vs[0].recorrido, via: vs[0].via, ki: a, kf: bkm, sec: sec, resaltar: esVano ? [v.ki, v.kf] : null, sinLeyenda: true, conFuera: esVano && v.fuera });   // s42: sin ayuda ni leyenda en el informe
     function armarHoja() {
-      var hijos = [h('div', { class: 'rd-encab' }, h('span', null, 'Catenaria · Línea Roca · Desgaste del hilo de contacto'), h('span', null, 'Emitido el ' + hoyTxt + (emiteTxt() ? ' · ' + emiteTxt() : ''))),
-        h('h2', { class: 'rd-h1' }, motivoN() + ' · ' + o.nom),
+      var hijos = [].concat(Informe.membrete({ tipo: motivoN(), titulo: o.nom, sub: 'Tramo ' + vs[0].tramo + ' · ' + T0.desde + ' – ' + T0.hasta + ' · ' + VIA_N[vs[0].via], emite: emiteTxt() }), [   // c12: membrete institucional
         FORM.accion || FORM.obs ? h('div', { class: 'rd-pedido' },   // s42: acción pedida y observaciones destacadas
           FORM.accion ? h('p', null, h('b', null, 'Acción pedida: '), h('span', null, FORM.accion)) : null,
           FORM.obs ? h('p', { style: 'white-space:pre-wrap' }, h('b', null, 'Observaciones: '), h('span', null, FORM.obs)) : null) : null,
@@ -5576,12 +5728,13 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
           h('dt', null, 'Sección del hilo'), h('dd', null, Mo.secTxt(vs))),
         esVano ? h('h3', null, 'Estado actual') : null,   // s42 (15/10): el informe de cantón no lleva «Estado vigente»
         esVano ? bloqueEstadoInf(M, v, LEC[v.vano_id]) : null,
-        (function () { var cr = Mo.crudosEn(M, vs); return cr.length ? Pantallas.avisoCrudos(cr.map(function (m) { return UI.fecha(m.fecha); }).join(', ')) : null; })()];   // c72
+        (function () { var cr = Mo.crudosEn(M, vs); return cr.length ? Pantallas.avisoCrudos(cr.map(function (m) { return UI.fecha(m.fecha); }).join(', ')) : null; })()]);   // c72
       var av = esVano ? avisosVanoInf(M, v) : avisosVanos(M, vs, conSesion() ? null : 'consulta'); if (av) hijos.push(h('h3', null, 'Avisos'), av);
       hijos.push(h('h3', null, 'Curva'), curvaInf);
       // s42 (15/10): el informe de vano termina en la curva (sin historial ni pie)
       if (!esVano) hijos.push(h('h3', null, 'Vanos a atender'), atender.length ? tablaVanos(M, atender, LEC) : h('p', { class: 'rd-vacio' }, 'Ningún vano crítico, en alerta, con dato a confirmar o con aviso.'));
       // s42 (15/10): sin el pie con el criterio del estado vigente
+      hijos.push(Informe.firma(emiteTxt(), ses));   // c12
       // la curva es un nodo vivo: se mueve a la hoja nueva sin redibujarla
       var tmp = h('div', null, hijos);
       hoja.replaceChildren.apply(hoja, Array.prototype.slice.call(tmp.childNodes));
@@ -5594,11 +5747,21 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     }
     selM.addEventListener('change', function () { var m = MOTIVOS.filter(function (x) { return x[0] === selM.value; })[0]; inAcc.value = m[2]; rehacer(); });
     [inAcc, inObs, inEm].forEach(function (z) { z.addEventListener('input', rehacer); });
-    var imprimir = h('button', { class: 'btn sec chico', type: 'button' }, 'Imprimir o guardar PDF');
-    imprimir.addEventListener('click', function () { window.print(); });
+    // c12: mismo botón de imprimir que los demás informes (el PDF sale con nombre) y los mismos datos en Excel
+    var arch = 'Informe ' + o.nom.replace(/ – /g, ' a ') + ' Tramo ' + vs[0].tramo + ' ' + viaC(vs[0].via).replace('.', '');
+    var imprimir = Informe.botonImprimir(arch), aExcel = Exportar.boton('Bajar en Excel', function () { return { archivo: arch, hojas: hojasInforme() }; });
+    function hojasInforme() {
+      var enc = function (t) { return [motivoN() + ' · ' + o.nom + (t ? ' · ' + t : ''), 'Tramo ' + vs[0].tramo + ' · ' + T0.desde + ' – ' + T0.hasta + ' · ' + VIA_N[vs[0].via] + ' · ' + pqs(vs[0].piquete_desde, vs[vs.length - 1].piquete_hasta) + ' · ' + km(vs[0].ki) + ' – ' + nf(vs[vs.length - 1].kf, 3)]
+        .concat(t ? [] : [FORM.accion ? 'Acción pedida: ' + FORM.accion : null, FORM.obs ? 'Observaciones: ' + FORM.obs : null].filter(Boolean)).concat(['Emitido el ' + UI.fecha(UI.hoyISO()) + (emiteTxt() ? ' por ' + emiteTxt() : '') + '.']).concat(Exportar.pie(M.ref)); };
+      var H = [{ nombre: 'Vanos', encabezado: enc(''), columnas: [{ t: 'Piquete desde', ancho: 13 }, { t: 'Piquete hasta', ancho: 13 }, { t: 'km desde', tipo: 'num', dec: 3, ancho: 10 }, { t: 'km hasta', tipo: 'num', dec: 3, ancho: 10 }, { t: 'Sección (mm²)', tipo: 'num', ancho: 9 }, { t: 'Altura (mm)', tipo: 'num', dec: 2, ancho: 9 }, { t: 'Estado', ancho: 18 }, { t: 'Dato a confirmar', ancho: 10 }, { t: 'Medido el', tipo: 'fecha', ancho: 11 }, { t: 'Anterior (mm)', tipo: 'num', dec: 2, ancho: 9 }, { t: 'Fecha anterior', tipo: 'fecha', ancho: 11 }, { t: 'Desgaste (%)', tipo: 'num', ancho: 10 }],
+        filas: vs.map(function (q) { var an = anterior(q, LEC[q.vano_id]); return [q.piquete_desde, q.piquete_hasta, q.ki, q.kf, q.seccion, q.val, nombreEstado(q.estado), q.revisar ? 'Sí' : '', q.fecha_dato, an ? +an.valor_mm : null, an ? an.fecha : null, q.vida_consumida != null ? +q.vida_consumida : null]; }) }];
+      var hist = []; vs.forEach(function (q) { (LEC[q.vano_id] || []).forEach(function (l) { hist.push([q.piquete_desde, q.piquete_hasta, l.fecha, l.con_dato ? +l.valor_mm : null, nombreEstado(l.estado), l.revisar ? 'Sí' : '']); }); });
+      if (hist.length) H.push({ nombre: 'Historial', encabezado: enc('Historial de mediciones'), columnas: [{ t: 'Piquete desde', ancho: 14 }, { t: 'Piquete hasta', ancho: 14 }, { t: 'Medición', tipo: 'fecha', ancho: 12 }, { t: 'Altura (mm)', tipo: 'num', dec: 2, ancho: 10 }, { t: 'Estado', ancho: 26 }, { t: 'Dato a confirmar', ancho: 11 }], filas: hist });
+      return H;
+    }
     ctx.el.replaceChildren(
       h('div', { class: 'rd-noimp' }, cabecera('Informe · ' + o.nom, 'Mismo informe para la guardia, una anomalía o un pedido de intervención. Elegí el motivo, completá e imprimilo o guardalo en PDF.',
-        [boton(o.back, '← Volver'), imprimir, Ayuda.boton('informe', 'Ayuda: cómo armar el informe')])),   // c32
+        [boton(o.back, '← Volver'), imprimir, aExcel, Ayuda.boton('informe', 'Ayuda: cómo armar el informe')])),   // c32
       h('div', { class: 'rd-noimp' }, UI.card('Datos del informe', null, h('div', { class: 'rd-form' },
         h('label', { for: 'inf-motivo' }, 'Motivo', selM), h('label', { for: 'inf-emite' }, 'Emite', inEm),
         h('label', { for: 'inf-accion', class: 'ancho' }, 'Acción pedida', inAcc), h('label', { for: 'inf-obs', class: 'ancho' }, 'Observaciones', inObs)))),
@@ -5628,7 +5791,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   Rutas.definir('/tramo/:tramo/:via/canton/:canton/informe', { pantalla: pInformeCanton, titulo: 'Informe', pestana: 'inicio' });
   Rutas.definir('/vano/:via/:piquete/informe', { pantalla: pInformeVano, titulo: 'Informe', pestana: 'inicio' });
 
-  window.PantallaRed = { lecturasDe: lecturasDe, migaTramo: migaTramo, migaSeg: migaSeg, VIA_N: VIA_N };
+  window.PantallaRed = { modelo: modelo, avisosVanos: avisosVanos, anterior: anterior, lecturasDe: lecturasDe, migaTramo: migaTramo, migaSeg: migaSeg, VIA_N: VIA_N };
 })();
 
 
@@ -7290,7 +7453,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     ctx.el.replaceChildren.apply(ctx.el, cab.concat([
       r.errorParciales && clave === 'verificar' ? UI.mensaje('error', r.errorParciales) : null,
       UI.card(def.t, UI.plural(vs.length, 'vano'),
-        h('div', { class: 'acciones', style: 'margin-bottom:10px;justify-content:space-between;align-items:center' }, selectoresTV(clave, f, ref), vs.length ? exportar : null),
+        h('div', { class: 'acciones', style: 'margin-bottom:10px;justify-content:space-between;align-items:center' }, selectoresTV(clave, f, ref), vs.length ? h('div', { class: 'acciones' }, h('a', { class: 'btn sec chico', href: '#/informes/listado/' + clave + (location.hash.indexOf('?') >= 0 ? location.hash.slice(location.hash.indexOf('?')) : '') }, 'Imprimir o PDF'), exportar) : null),   // c12
         h('div', { class: 'que-hacer', style: '--c:' + def.color }, h('b', null, 'Qué hacer: '), def.que),
         resumenTramos,
         vs.length ? tablaSimple(clave, filas) : UI.mensaje('info', 'Ningún vano en esta lista' + (f.tramo || f.via ? ' con estos filtros.' : '.')),
@@ -7309,7 +7472,8 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   Rutas.definir('/listados', { pantalla: indiceNuevo, titulo: 'Listados', pestana: 'listados' });
   Rutas.definir('/listados/:filtro', { pantalla: listadoNuevo, titulo: 'Listados', pestana: 'listados' });
 
-  window.PantallaListados = { LISTADOS: LISTADOS, tablaVanos: tablaVanos, hojaVanos: hojaVanos, nombresCanton: nombresCanton, parcialesDe: parcialesDe, ordenar: ordenar };
+  window.PantallaListados = { PREG: PREG, EN: EN, COLS: COLS, leerFiltros: leerFiltros, filtrarTV: filtrarTV, textoFiltros: textoFiltros, armarFilas: armarFilas, hojaSimple: hojaSimple,   // c12
+    LISTADOS: LISTADOS, tablaVanos: tablaVanos, hojaVanos: hojaVanos, nombresCanton: nombresCanton, parcialesDe: parcialesDe, ordenar: ordenar };
 })();
 
 
@@ -8828,12 +8992,14 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
         'También podés escribir el nombre de una estación (por ejemplo Llavallol).',
         'En los tramos 1 y 3 (cuatro vías) puede pedirte que elijas la vía.'],
         ir: ['#/piquetes', 'Ir a Por piquetes'] },
-      { id: 'informe', para: 'todos', q: '¿Cómo armo un informe para la guardia?', pasos: [
-        'Entrá a la ficha del vano o a la pantalla del cantón y tocá «Informe».',
-        'Elegí el motivo (verificación de la guardia, anomalía, tramo paralelo, cambio de cantón u otro). La acción pedida se completa sola y la podés cambiar.',
-        'Agregá observaciones si hace falta.',
-        'Tocá «Imprimir o guardar PDF» y mandalo por mail o imprimilo.'],
-        ir: null },
+      { id: 'informe', para: 'todos', q: '¿Cómo armo un informe en PDF o en Excel?', pasos: [
+        'Para la guardia o una anomalía: entrá a la ficha del vano o a la pantalla del cantón y tocá «Informe». Elegí el motivo (verificación por la guardia o informe de anomalía); la acción pedida se completa sola y la podés cambiar.',
+        'Para un tramo entero: Informes → elegí el tramo. Podés elegir la vía, el período y qué partes lleva.',
+        'Para una lista: en Listados tocá «Imprimir o PDF», o entrá desde Informes.',
+        '«Imprimir o guardar PDF» abre la impresión del navegador: para el archivo, en Destino elegí «Guardar como PDF». Si arriba o abajo salen la dirección de la página y la hora, en «Más opciones» destildá «Encabezados y pies de página».',
+        '«Bajar en Excel» baja los mismos datos en una planilla lista para imprimir.',
+        'El estado es siempre el de hoy. El período se aplica a lo hecho en campo y a las mediciones.'],
+        ir: ['#/informes', 'Ir a Informes'] },
       { id: 'palabras', para: 'todos', q: '¿Qué significa cada color y palabra?', pasos: [
         'Crítico: el hilo llegó al límite. En alerta: está cerca. Normal: por encima de la alerta.',
         'Altura del hilo: lo que queda del hilo de contacto, en mm. El estado sale de la altura mínima de todas las lecturas del vano.',
@@ -12683,7 +12849,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
  * ===================================================================== */
 (function (global) {
   'use strict';
-  var VERSION = { id: 'V1.015', tarea: 'c68', fecha: '15/12/2026', publicado: '2026-12-15T14:00' };
+  var VERSION = { id: 'V1.016', tarea: 'c12', fecha: '16/12/2026', publicado: '2026-12-16T12:00' };
   global.APP_VERSION = VERSION;
 
   var CADA_MS = 30 * 60 * 1000;
@@ -12740,6 +12906,245 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar);
   else iniciar();
 })(window);
+</script>
+<script>/* js/pantallas/informes.js */
+/* =====================================================================
+ * P08 Informes (tarea c12, 16/12/2026)
+ *   #/informes                                    qué informe se puede pedir
+ *   #/informes/tramo/<n>?via=&desde=&hasta=&sin=  informe de tramo (una vía o todas)
+ *   #/informes/listado/<atender|verificar|sininfo>?tramo=&via=   los listados, en hoja para imprimir
+ * El informe de vano y de cantón sigue en red.js (c23), con el mismo membrete.
+ *
+ * El ESTADO es siempre el actual (v_estado_vano): la base no guarda cómo estaba la vía en una fecha pasada. El PERÍODO
+ * se aplica a lo que tiene fecha propia: lo hecho en campo y las mediciones. Esta pantalla no recalcula estados.
+ * «Mediciones del período» solo para operadores y administradores, como en Tramo (s42).
+ * ===================================================================== */
+(function (global) {
+  'use strict';
+  var h = UI.h, Mo = global.Modelo;
+  function R() { return global.PantallaRed; }
+  function L() { return global.PantallaListados; }
+  function nf(v, d) { return UI.num(v, d); }
+  function mm(v) { return v == null ? '—' : nf(v, 2); }
+  function pq(a, b) { return a + ' → ' + b; }
+  function nomEst(e) { return (UI.ESTADO[e] || {}).t || 'Sin umbral'; }
+  function celda(c, cl) { return h('td', { class: cl || null }, c); }
+  function tabla(cols, filas) {
+    return h('div', { class: 'rd-tw' }, h('table', { class: 'rd-t inf-t' }, h('thead', null, h('tr', null, cols.map(function (c) { return h('th', { class: c.n ? 'n' : null }, c.t); }))), h('tbody', null, filas)));
+  }
+  var SECC = [['curva', 'Curva'], ['atender', 'Vanos a atender'], ['entre', 'Entre estaciones'], ['campo', 'En campo'], ['med', 'Mediciones del período']];
+  var OBS = '';   // observaciones: solo en esta visita, no se guardan
+
+  function tramosOk(ref) { return ref.tramos.filter(function (t) { return t.estado === 'en_servicio'; }); }
+  function iso(x) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(x || ''); if (!m) return null;
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])); return d.getUTCMonth() === +m[2] - 1 && +m[1] > 1999 ? x : null;
+  }
+  function haceUnAnio() { var d = new Date(); d.setFullYear(d.getFullYear() - 1); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function rutaTramo(n, f) {
+    var p = []; if (f.via) p.push('via=' + UI.viaARuta(f.via)); if (f.desde) p.push('desde=' + f.desde); if (f.hasta) p.push('hasta=' + f.hasta); if (f.sin && f.sin.length) p.push('sin=' + f.sin.join('.'));
+    return '#/informes/tramo/' + n + (p.length ? '?' + p.join('&') : '');
+  }
+
+  // ------------------------------------------------------------------
+  // Índice
+  // ------------------------------------------------------------------
+  async function indice(ctx) {
+    ctx.miga([{ texto: 'Informes' }]);
+    var ref = await ctx.ref(); if (!ctx.vigente()) return;
+    if (ref.error) return Pantallas.errorBase(ctx, ref.error);
+    if (!ref.versionVigente) return ctx.el.replaceChildren(UI.encabezado('Informes'), Pantallas.sinPlanilla());
+    function acceso(href, t, d) { return h('a', { class: 'acceso', href: href }, h('div', { class: 'tt' }, h('span', null, t)), h('div', { class: 'td' }, d)); }
+    ctx.el.replaceChildren(
+      h('div', { class: 'rd-cab' }, UI.encabezado('Informes', 'Para imprimir, guardar en PDF o bajar en Excel.'), h('div', { class: 'acciones rd-acc' }, Ayuda.boton('informe', 'Ayuda: cómo armar un informe'))),
+      UI.card('Informe de tramo', 'estado, vanos a atender y lo hecho en campo', h('div', { class: 'grilla' }, tramosOk(ref).map(function (t) { return acceso('#/informes/tramo/' + t.numero, 'Tramo ' + t.numero, t.desde + ' – ' + t.hasta); }))),
+      UI.card('Listados', 'toda la línea, o filtrando por tramo y vía', h('div', { class: 'grilla' }, Object.keys(L().PREG).map(function (k) { return acceso('#/informes/listado/' + k, L().PREG[k].t, L().PREG[k].d); }))),
+      UI.card('Informe de un vano o de un cantón', 'para la guardia o para informar una anomalía', h('p', { style: 'margin:0 0 10px' }, 'Se pide desde la ficha del vano o la pantalla del cantón, con el botón «Informe».'),
+        h('div', { class: 'acciones' }, h('a', { class: 'btn sec chico', href: '#/piquetes' }, 'Buscar por piquete'), h('a', { class: 'btn sec chico', href: '#/' }, 'Elegir en la red'))));
+  }
+
+  // ------------------------------------------------------------------
+  // Informe de tramo
+  // ------------------------------------------------------------------
+  function aAtender(v) { return v.estado === 'critico' || v.estado === 'alerta' || v.revisar || (v.parcial && v.parcial.est && v.parcial.est !== 'normal') || !!v.zona_sin_lectura_id; }   // mismo criterio que el informe de cantón
+  function notasTxt(v) {
+    var n = [];
+    if (v.revisar) n.push('dato a confirmar');
+    if (v.parcial && v.parcial.est && v.parcial.est !== 'normal') n.push('medido en parte: ' + mm(v.parcial.val) + ' mm (' + UI.fecha(v.parcial.fecha) + ')');
+    if (v.zona_sin_lectura_id) n.push('zona sin medición');
+    if (v.hilo_intervenido_despues) n.push('hilo intervenido el ' + UI.fecha(v.hilo_intervenido_despues) + ', después del dato');
+    if (v.fuente === 'calibre') n.push('verificado con calibre');
+    if (v.ped) n.push('en verificación desde ' + UI.fecha(v.ped.pedido_en));
+    if (v.pedDesc) n.push('descarte pedido');
+    if (v.desc) n.push('alarma descartada');
+    if (v.antiguedad_dias > 365) n.push('medido hace más de 1 año');
+    return n.join('; ');
+  }
+  function resumenTxt(r) {
+    var t = [];
+    t.push(r.critico ? UI.plural(r.critico, 'vano crítico', 'vanos críticos') : 'Ningún vano crítico');
+    t.push(r.alerta ? r.alerta + ' en alerta' : 'ninguno en alerta');
+    if (r.rev) t.push(UI.plural(r.rev, 'dato a confirmar', 'datos a confirmar'));
+    var sin = r.sin_dato + r.nunca_medido;
+    return t.join(', ') + ', sobre ' + UI.plural(r.n, 'vano') + (sin ? '. ' + UI.plural(sin, 'vano') + ' sin medición válida: no se sabe cómo está el hilo' : '') + '.';
+  }
+  async function leerCampo(M, porVia, desde, hasta) {
+    var rec = porVia[0].vs[0].recorrido;
+    var r = await Conexion.leer('v_campo', { filtros: [['eq', 'recorrido', rec], ['eq', 'estado', 'vigente'], ['gte', 'fecha', desde], ['lte', 'fecha', hasta]], orden: ['fecha', false], limite: 1000 });
+    if (r.error) return r;
+    return { error: null, datos: r.datos.filter(function (x) { return porVia.some(function (p) { return x.via === p.via && +x.km_desde < p.b - 0.0005 && +x.km_hasta > p.a + 0.0005; }); }) };
+  }
+  function queCampo(x) { return (PantallaCampo.TIPO_N || {})[x.tipo] || x.tipo; }
+  function resCampo(x) {
+    if (x.tipo_registro === 'verificacion') return 'mínimo ' + mm(x.valor_min_mm) + ' mm en ' + UI.plural(+x.n_vanos, 'vano') + (+x.n_cambian ? '; ' + UI.plural(+x.n_cambian, 'cambia', 'cambian') + ' de estado' : '') + (x.nota ? '. ' + x.nota : '');
+    return x.nota || UI.plural(+x.n_vanos, 'vano');
+  }
+  function dondeCampo(x) { return x.piquete_desde + (+x.m_desde ? ' + ' + nf(x.m_desde, 1) + ' m' : '') + ' → ' + x.piquete_hasta + (+x.m_hasta ? ' + ' + nf(x.m_hasta, 1) + ' m' : ''); }
+
+  async function tramo(ctx) {
+    var M = await R().modelo(ctx); if (!M) return;
+    var num = /^\d{1,2}$/.test(ctx.params.tramo) ? +ctx.params.tramo : NaN, t = M.TRAMO[num], vias = t ? Mo.viasTramo(M, num) : [];
+    if (!t || !vias.length) return Pantallas.noEncontrada(ctx, t ? 'El tramo ' + num + ' no tiene vanos en la planilla vigente.' : 'No existe el tramo «' + ctx.params.tramo + '».');
+    var q = ctx.query, viaQ = UI.viaDesdeRuta(q.via), tec = !!ctx.tec, hoy = UI.hoyISO();
+    if (viaQ && vias.indexOf(viaQ) < 0) return Pantallas.noEncontrada(ctx, 'El tramo ' + num + ' no tiene la vía «' + q.via + '».');
+    var f = { via: viaQ || null, desde: iso(q.desde), hasta: iso(q.hasta), sin: String(q.sin || '').split('.').filter(function (k) { return SECC.some(function (s) { return s[0] === k; }); }) };
+    var desde = f.desde || haceUnAnio(), hasta = f.hasta || hoy, malPeriodo = desde > hasta;
+    function con(k) { return f.sin.indexOf(k) < 0 && (k !== 'med' || tec); }
+    var porVia = (f.via ? [f.via] : vias).map(function (via) { var vs = Mo.vanosTV(M, num, via); return { via: via, vs: vs, a: vs[0].ki, b: vs[vs.length - 1].kf, r: Mo.resumen(vs), segs: Mo.segmentos(M, num, via) }; });
+    var todos = [].concat.apply([], porVia.map(function (p) { return p.vs; })), rt = Mo.resumen(todos), varias = porVia.length > 1;
+    var viaTxt = f.via ? R().VIA_N[f.via] : vias.length === 2 ? 'Las dos vías' : 'Las ' + vias.length + ' vías', nom = 'Tramo ' + num + ' · ' + t.desde + ' – ' + t.hasta;
+    ctx.miga([{ texto: 'Informes', ruta: '#/informes' }, { texto: 'Tramo ' + num }]); ctx.titulo('Informe · Tramo ' + num);
+
+    // ---- lecturas para la columna «anterior» y lo hecho en campo
+    var at = todos.filter(aAtender).sort(function (x, y) { return (UI.ESTADO[x.estado] || { grav: 9 }).grav - (UI.ESTADO[y.estado] || { grav: 9 }).grav || (x.val == null ? 99 : x.val) - (y.val == null ? 99 : y.val) || Mo.ORD_VIA.indexOf(x.via) - Mo.ORD_VIA.indexOf(y.via) || x.ki - y.ki; });
+    ctx.el.replaceChildren(UI.encabezado('Informe · ' + nom), h('div', { class: 'cargando' }, 'Armando el informe…'));
+    var rs = await Promise.all([con('atender') && at.length ? R().lecturasDe(at) : { datos: {} }, con('campo') && !malPeriodo ? leerCampo(M, porVia, desde, hasta) : { datos: [] }]);
+    if (!ctx.vigente()) return;
+    var err = rs[0].error || rs[1].error; if (err) return Pantallas.errorBase(ctx, err);
+    var LEC = rs[0].datos, campo = rs[1].datos;
+    var meds = []; porVia.forEach(function (p) { Mo.medsZona(M, p.vs[0].recorrido, p.via, p.a, p.b).forEach(function (m) { if (m.fecha >= desde && m.fecha <= hasta) meds.push({ m: m, a: Math.max(m.ki, p.a), b: Math.min(m.kf, p.b) }); }); });   // solo lo que cae dentro de los límites (decisión 53)
+
+    // ---- formulario
+    function ir(c) { location.replace(rutaTramo(c.num || num, Object.assign({}, f, c))); }
+    var sT = h('select', { id: 'it-tramo' }, tramosOk(M.ref).map(function (x) { return h('option', { value: x.numero, selected: x.numero === num ? true : null }, 'Tramo ' + x.numero + ' · ' + x.desde + ' – ' + x.hasta); }));
+    var sV = h('select', { id: 'it-via' }, h('option', { value: '' }, vias.length === 2 ? 'Las dos vías' : 'Las ' + vias.length + ' vías'), vias.map(function (v) { return h('option', { value: v, selected: v === f.via ? true : null }, R().VIA_N[v]); }));
+    var iD = h('input', { id: 'it-desde', type: 'date', value: desde, max: hoy }), iH = h('input', { id: 'it-hasta', type: 'date', value: hasta, max: hoy });
+    sT.addEventListener('change', function () { var n = +sT.value; ir({ num: n, via: UI.viasDelTramo(n).indexOf(f.via) >= 0 ? f.via : null }); });
+    sV.addEventListener('change', function () { ir({ via: sV.value || null }); });
+    iD.addEventListener('change', function () { if (iso(iD.value)) ir({ desde: iD.value }); }); iH.addEventListener('change', function () { if (iso(iH.value)) ir({ hasta: iH.value }); });
+    var inObs = h('textarea', { id: 'it-obs', maxlength: 1500, placeholder: 'Opcional. Sale destacado debajo del resumen.' }); inObs.value = OBS;
+    var obsH = h('div', { class: 'rd-pedido' }, h('p', { style: 'white-space:pre-wrap' }));
+    function pintarObs() { OBS = inObs.value; obsH.hidden = !OBS.trim(); obsH.firstChild.replaceChildren(h('b', null, 'Observaciones: '), h('span', null, OBS.trim())); }
+    inObs.addEventListener('input', pintarObs); pintarObs();
+    var checks = h('div', { class: 'inf-checks ancho', role: 'group', 'aria-label': 'Contenido' }, SECC.filter(function (s) { return s[0] !== 'med' || tec; }).map(function (s) {
+      var c = h('input', { type: 'checkbox', 'data-sec': s[0], checked: con(s[0]) ? true : null });
+      c.addEventListener('change', function () { ir({ sin: c.checked ? f.sin.filter(function (k) { return k !== s[0]; }) : f.sin.concat([s[0]]) }); });
+      return h('label', null, c, s[1]);
+    }));
+
+    // ---- hoja
+    var ses = ctx.sesion || {}, emite = ses.nombre || ses.mail || '', perTxt = UI.fecha(desde) + ' al ' + UI.fecha(hasta), b = [];
+    b = b.concat(Informe.membrete({ tipo: 'Informe de tramo', titulo: nom, sub: viaTxt + ' · ' + Mo.secTxt(todos) + ' · ' + nf(rt.largo / 1000, 1) + ' km de vía', emite: emite }));
+    b.push(h('h3', null, 'Resumen'), h('p', { class: 'inf-frase' }, resumenTxt(rt)));
+    function filaRes(n, r, cl) {
+      return h('tr', { class: cl || null }, celda(n), celda(String(r.n), 'n'), celda(nf(r.largo / 1000, 1), 'n'), celda(String(r.critico), 'n' + (r.critico ? ' inf-c' : '')), celda(String(r.alerta), 'n' + (r.alerta ? ' inf-a' : '')), celda(String(r.normal), 'n'), celda(String(r.sin_dato), 'n'), celda(String(r.nunca_medido), 'n'), celda(String(r.rev), 'n'),
+        celda(r.min ? [h('b', null, mm(r.min.val) + ' mm'), h('div', { class: 'rd-peq nw' }, pq(r.min.piquete_desde, r.min.piquete_hasta))] : '—'), celda(r.fmin ? (r.fmin === r.fmax ? UI.fecha(r.fmax) : [h('div', { class: 'nw' }, UI.fecha(r.fmin) + ' a'), h('div', { class: 'nw' }, UI.fecha(r.fmax))]) : '—'));
+    }
+    b.push(tabla([{ t: 'Vía' }, { t: 'Vanos', n: 1 }, { t: 'km', n: 1 }, { t: 'Críticos', n: 1 }, { t: 'En alerta', n: 1 }, { t: 'Normales', n: 1 }, { t: 'Sin medición válida', n: 1 }, { t: 'Nunca medidos', n: 1 }, { t: 'A confirmar*', n: 1 }, { t: 'Altura mínima' }, { t: 'Medido el' }],
+      porVia.map(function (p) { return filaRes(h('span', { class: 'nw' }, R().VIA_N[p.via].replace(/ \(.*/, '')), p.r); }).concat(varias ? [filaRes('Total', rt, 'inf-total')] : [])),
+      h('p', { class: 'rd-pie' }, '* Datos a confirmar: ya están contados en su estado. Umbrales (mm): ' + Exportar.umbrales(M.ref) + '. El estado es el actual, al ' + UI.fecha(hoy) + '; cada vano tiene su fecha de medición. Fuera de los límites del tramo, el control lo hace cada base.'));
+    b.push(obsH);
+    var av = R().avisosVanos(M, todos, tec ? null : 'consulta'), cr = Mo.crudosEn(M, todos);
+    if (av || cr.length) b.push(h('h3', null, 'Avisos'), av, cr.length ? Pantallas.avisoCrudos(cr.map(function (m) { return UI.fecha(m.fecha); }).join(', ')) : null);
+    if (con('curva')) {
+      var conMed = porVia.filter(function (p) { return Mo.medsZona(M, p.vs[0].recorrido, p.via, p.a, p.b).length; }), sinMed = porVia.filter(function (p) { return conMed.indexOf(p) < 0; });
+      conMed.forEach(function (p) { b.push(h('div', { class: 'inf-curva' }, h('h3', null, 'Curva' + (varias ? ' · ' + R().VIA_N[p.via] : '')), Grafico.crear({ M: M, rec: p.vs[0].recorrido, via: p.via, ki: p.a, kf: p.b, sec: Mo.secDe(p.vs).sec, sinLeyenda: true }))); });
+      if (sinMed.length) b.push(conMed.length ? null : h('h3', null, 'Curva'), h('p', { class: 'rd-vacio' }, 'Sin mediciones publicadas' + (varias ? ': ' + sinMed.map(function (p) { return R().VIA_N[p.via]; }).join(', ') : '') + '.'));
+    }
+    if (con('atender')) b.push(h('h3', null, 'Vanos a atender' + (at.length ? ' (' + at.length + ')' : '')), at.length ? tabla([varias ? { t: 'Vía' } : null, { t: 'Piquetes' }, { t: 'Cantón', n: 1 }, { t: 'Progresiva' }, { t: 'Altura (mm)', n: 1 }, { t: 'Estado' }, { t: 'Medido el' }, { t: 'Anterior', n: 1 }, { t: 'Desgaste', n: 1 }, { t: 'Notas' }].filter(Boolean), at.map(function (v) {
+      var an = R().anterior(v, LEC[v.vano_id]);
+      return h('tr', null, varias ? celda(Mo.VIA_C[v.via]) : null, celda(pq(v.piquete_desde, v.piquete_hasta), 'nw'), celda(v.cnum == null ? '—' : String(v.cnum), 'n'), celda('km ' + nf(v.ki, 3), 'nw'), celda(h('b', null, mm(v.val)), 'n'), celda(UI.chipEstado(v.estado)), celda(UI.fecha(v.fecha_dato) || '—', 'nw'),
+        celda(an ? [mm(an.valor_mm), h('div', { class: 'rd-peq nw' }, UI.fecha(an.fecha))] : '—', 'n'), celda(v.vida_consumida != null ? nf(v.vida_consumida, 0) + ' %' : '—', 'n'), celda(notasTxt(v), 'inf-notas'));
+    })) : h('p', { class: 'rd-vacio' }, 'Ningún vano crítico, en alerta, con dato a confirmar o con aviso.'));
+    function nomSeg(s) { return s.nombre.replace(/\*/g, ''); }
+    if (con('entre')) b.push(h('h3', null, 'Entre estaciones'), tabla([varias ? { t: 'Vía' } : null, { t: 'Entre' }, { t: 'Progresiva' }, { t: 'Vanos', n: 1 }, { t: 'Peor estado' }, { t: 'Críticos', n: 1 }, { t: 'En alerta', n: 1 }, { t: 'Altura mínima' }].filter(Boolean),
+      [].concat.apply([], porVia.map(function (p) { return p.segs.map(function (s) {
+        var r = Mo.resumen(s.vanos);
+        return h('tr', null, varias ? celda(Mo.VIA_C[p.via]) : null, celda(nomSeg(s)), celda('km ' + nf(s.ki, 3) + ' – ' + nf(s.kf, 3), 'nw'), celda(String(r.n), 'n'), celda(UI.chipEstado(r.peor)), celda(String(r.critico), 'n'), celda(String(r.alerta), 'n'), celda(r.min ? mm(r.min.val) + ' mm en ' + r.min.piquete_desde : '—'));
+      }); }))));
+    if (con('campo')) b.push(h('h3', null, 'En campo · ' + perTxt), malPeriodo ? h('p', { class: 'rd-vacio' }, 'El período no es válido.') : campo.length ? tabla([{ t: 'Fecha' }, varias ? { t: 'Vía' } : null, { t: 'Qué se hizo' }, { t: 'Sector' }, { t: 'Resultado' }, { t: 'Quién' }].filter(Boolean), campo.map(function (x) {
+      return h('tr', null, celda(UI.fecha(x.fecha), 'nw'), varias ? celda(Mo.VIA_C[x.via]) : null, celda(queCampo(x)), celda(dondeCampo(x)), celda(resCampo(x), 'inf-notas'), celda(x.quien || '—'));
+    })) : h('p', { class: 'rd-vacio' }, 'No se cargaron verificaciones, inspecciones ni intervenciones en el período.'));
+    if (con('med')) b.push(h('h3', null, 'Mediciones · ' + perTxt), meds.length && !malPeriodo ? tabla([{ t: 'Fecha' }, { t: 'Vía' }, { t: 'Progresiva en el tramo' }, { t: 'Notas' }], meds.map(function (x) { var m = x.m;
+      return h('tr', null, celda(UI.fecha(m.fecha) + (m.etiqueta ? ' ' + m.etiqueta : ''), 'nw'), celda(Mo.VIA_C[m.via]), celda('km ' + nf(x.a, 3) + ' – ' + nf(x.b, 3), 'nw'), celda(m.crudos ? 'desde crudos, en validación' : ''));
+    })) : h('p', { class: 'rd-vacio' }, 'Ninguna medición publicada en el período.'));
+    b.push(Informe.firma(emite, ses));
+
+    // ---- Excel
+    function enc(x) { return [nom + ' · ' + viaTxt + ' · ' + x].concat(OBS.trim() && x === 'Resumen' ? ['Observaciones: ' + OBS.trim()] : []).concat(['Emitido el ' + UI.fecha(hoy) + (emite ? ' por ' + emite : '') + '.']).concat(Exportar.pie(M.ref)); }
+    function hojasX() {
+      var COLV = [{ t: 'Vía', ancho: 16 }, { t: 'Cantón', tipo: 'num', ancho: 8 }, { t: 'Piquete desde', ancho: 13 }, { t: 'Piquete hasta', ancho: 13 }, { t: 'km desde', tipo: 'num', dec: 3, ancho: 10 }, { t: 'km hasta', tipo: 'num', dec: 3, ancho: 10 }, { t: 'Sección (mm²)', tipo: 'num', ancho: 9 }, { t: 'Altura (mm)', tipo: 'num', dec: 2, ancho: 9 }, { t: 'Estado', ancho: 18 }, { t: 'Medido el', tipo: 'fecha', ancho: 11 }, { t: 'Desgaste (%)', tipo: 'num', ancho: 10 }, { t: 'Notas', ancho: 42 }];
+      function fv(v) { return [R().VIA_N[v.via], v.cnum, v.piquete_desde, v.piquete_hasta, v.ki, v.kf, v.seccion, v.val, nomEst(v.estado), v.fecha_dato, v.vida_consumida != null ? +v.vida_consumida : null, notasTxt(v)]; }
+      var H = [{ nombre: 'Resumen', encabezado: enc('Resumen'), sinFiltro: true, columnas: [{ t: 'Vía', ancho: 20 }, { t: 'Vanos', tipo: 'num', ancho: 8 }, { t: 'km', tipo: 'num', dec: 1, ancho: 8 }, { t: 'Críticos', tipo: 'num', ancho: 9 }, { t: 'En alerta', tipo: 'num', ancho: 9 }, { t: 'Normales', tipo: 'num', ancho: 9 }, { t: 'Sin medición válida', tipo: 'num', ancho: 12 }, { t: 'Nunca medidos', tipo: 'num', ancho: 10 }, { t: 'Datos a confirmar', tipo: 'num', ancho: 11 }, { t: 'Altura mínima (mm)', tipo: 'num', dec: 2, ancho: 10 }, { t: 'Vano', ancho: 20 }, { t: 'Última medición', tipo: 'fecha', ancho: 12 }],
+        filas: porVia.map(function (p) { return [R().VIA_N[p.via], p.r]; }).concat(varias ? [['Total', rt]] : []).map(function (x) { var r = x[1]; return [x[0], r.n, r.largo / 1000, r.critico, r.alerta, r.normal, r.sin_dato, r.nunca_medido, r.rev, r.min ? r.min.val : null, r.min ? pq(r.min.piquete_desde, r.min.piquete_hasta) : null, r.fmax]; }) }];
+      if (con('atender')) H.push({ nombre: 'Vanos a atender', encabezado: enc('Vanos a atender'), columnas: COLV, filas: at.map(fv) });
+      if (con('entre')) H.push({ nombre: 'Entre estaciones', encabezado: enc('Entre estaciones'), columnas: [{ t: 'Vía', ancho: 18 }, { t: 'Entre', ancho: 38 }, { t: 'km desde', tipo: 'num', dec: 3, ancho: 10 }, { t: 'km hasta', tipo: 'num', dec: 3, ancho: 10 }, { t: 'Vanos', tipo: 'num', ancho: 8 }, { t: 'Estado (peor)', ancho: 18 }, { t: 'Críticos', tipo: 'num', ancho: 9 }, { t: 'En alerta', tipo: 'num', ancho: 9 }, { t: 'Altura mínima (mm)', tipo: 'num', dec: 2, ancho: 10 }],
+        filas: [].concat.apply([], porVia.map(function (p) { return p.segs.map(function (s) { var r = Mo.resumen(s.vanos); return [R().VIA_N[p.via], nomSeg(s), s.ki, s.kf, r.n, nomEst(r.peor), r.critico, r.alerta, r.min ? r.min.val : null]; }); })) });
+      if (con('campo') && !malPeriodo) H.push({ nombre: 'En campo', encabezado: enc('En campo, del ' + perTxt), columnas: [{ t: 'Fecha', tipo: 'fecha', ancho: 11 }, { t: 'Vía', ancho: 16 }, { t: 'Qué se hizo', ancho: 24 }, { t: 'Sector', ancho: 30 }, { t: 'Resultado', ancho: 50 }, { t: 'Quién', ancho: 24 }], filas: campo.map(function (x) { return [x.fecha, R().VIA_N[x.via], queCampo(x), dondeCampo(x), resCampo(x), x.quien]; }) });
+      if (con('med') && !malPeriodo) H.push({ nombre: 'Mediciones', encabezado: enc('Mediciones, del ' + perTxt), columnas: [{ t: 'Fecha', tipo: 'fecha', ancho: 11 }, { t: 'Vía', ancho: 18 }, { t: 'km desde', tipo: 'num', dec: 3, ancho: 10 }, { t: 'km hasta', tipo: 'num', dec: 3, ancho: 10 }, { t: 'Notas', ancho: 30 }], filas: meds.map(function (x) { var m = x.m; return [m.fecha, R().VIA_N[m.via], x.a, x.b, m.crudos ? 'desde crudos, en validación' : '']; }) });
+      H.push({ nombre: 'Todos los vanos', encabezado: enc('Todos los vanos'), columnas: COLV, filas: todos.map(fv) });
+      return H;
+    }
+    var arch = 'Informe Tramo ' + num + (f.via ? ' ' + Mo.VIA_C[f.via].replace('.', '') : '');
+    ctx.el.replaceChildren.apply(ctx.el, [
+      h('div', { class: 'rd-noimp rd-cab' }, h('div', null, h('h1', null, 'Informe de tramo'), h('p', { class: 'sub' }, 'Elegí el tramo y el contenido. Se imprime solo la hoja.')),
+        h('div', { class: 'acciones rd-acc' }, h('a', { class: 'btn sec chico', href: '#/informes' }, '← Informes'), Informe.botonImprimir(arch), Exportar.boton('Bajar en Excel', function () { return { archivo: arch, hojas: hojasX() }; }), Ayuda.boton('informe', 'Ayuda: cómo armar un informe'))),
+      M.errorParciales ? UI.mensaje('error', M.errorParciales) : null,
+      h('div', { class: 'rd-noimp' }, UI.card('Qué lleva el informe', null, h('div', { class: 'rd-form' },
+        h('label', { for: 'it-tramo' }, 'Tramo', sT), h('label', { for: 'it-via' }, 'Vía', sV), h('label', { for: 'it-desde' }, 'Período desde', iD), h('label', { for: 'it-hasta' }, 'hasta', iH), checks, h('label', { for: 'it-obs', class: 'ancho' }, 'Observaciones', inObs)),
+        h('p', { class: 'nota' }, 'El período vale para lo hecho en campo' + (tec ? ' y las mediciones' : '') + '. El estado de los vanos es siempre el de hoy.'),
+        malPeriodo ? UI.mensaje('error', 'La fecha «desde» es posterior a «hasta».') : null)),
+      h('article', { class: 'rd-hoja' }, b)].filter(Boolean));
+  }
+
+  // ------------------------------------------------------------------
+  // Listado en hoja para imprimir
+  // ------------------------------------------------------------------
+  async function listado(ctx) {
+    var clave = ctx.params.clave, P = L().PREG[clave];
+    if (!P) return Pantallas.noEncontrada(ctx, 'No existe el listado «' + clave + '».');
+    var M = await R().modelo(ctx); if (!M) return;
+    var f = L().leerFiltros(ctx.query, M.ref), vs = L().filtrarTV(M.V.filter(L().EN[clave]), f), filas = L().armarFilas(clave, vs), cols = L().COLS[clave], filt = L().textoFiltros(f);
+    ctx.miga([{ texto: 'Informes', ruta: '#/informes' }, { texto: P.t }]); ctx.titulo('Informe · ' + P.t);
+    var ses = ctx.sesion || {}, emite = ses.nombre || ses.mail || '', NUM = { 'Altura del hilo': 1, 'Altura en esa medición': 1, 'Desgaste': 1 };
+    function ir(c) { var n = Object.assign({}, f, c), p = []; if (n.tramo) p.push('tramo=' + n.tramo); if (n.via) p.push('via=' + UI.viaARuta(n.via)); location.replace('#/informes/listado/' + clave + (p.length ? '?' + p.join('&') : '')); }
+    var sT = h('select', { id: 'il-tramo' }, h('option', { value: '' }, 'Todos los tramos'), tramosOk(M.ref).map(function (x) { return h('option', { value: x.numero, selected: x.numero === f.tramo ? true : null }, 'Tramo ' + x.numero + ' · ' + x.desde + ' – ' + x.hasta); }));
+    var sV = h('select', { id: 'il-via' }, h('option', { value: '' }, 'Todas las vías'), (f.tramo ? UI.viasDelTramo(f.tramo) : Mo.ORD_VIA).map(function (v) { return h('option', { value: v, selected: v === f.via ? true : null }, UI.nombreVia(v)); }));
+    sT.addEventListener('change', function () { var n = +sT.value || null; ir({ tramo: n, via: n && UI.viasDelTramo(n).indexOf(f.via) < 0 ? null : f.via }); });
+    sV.addEventListener('change', function () { ir({ via: sV.value || null }); });
+    var arch = P.t + (f.tramo ? ' Tramo ' + f.tramo : '') + (f.via ? ' ' + Mo.VIA_C[f.via].replace('.', '') : ''), largo = filas.length > 300;
+    ctx.el.replaceChildren.apply(ctx.el, [
+      h('div', { class: 'rd-noimp rd-cab' }, h('div', null, h('h1', null, 'Informe · ' + P.t), h('p', { class: 'sub' }, 'Se imprime solo la hoja.')),
+        h('div', { class: 'acciones rd-acc' }, h('a', { class: 'btn sec chico', href: '#/listados/' + clave + (location.hash.indexOf('?') >= 0 ? location.hash.slice(location.hash.indexOf('?')) : '') }, '← Listado'), filas.length ? Informe.botonImprimir(arch) : null,
+          filas.length ? Exportar.boton('Bajar en Excel', function () { return { archivo: arch, hojas: [L().hojaSimple(clave, [P.t + ' (' + filt + ')', P.d + ' ' + UI.plural(vs.length, 'vano') + '.'].concat(Exportar.pie(M.ref)), filas)] }; }) : null)),
+      M.errorParciales && clave === 'verificar' ? UI.mensaje('error', M.errorParciales) : null,
+      h('div', { class: 'rd-noimp' }, UI.card('Filtros', null, h('div', { class: 'rd-form' }, h('label', { for: 'il-tramo' }, 'Tramo', sT), h('label', { for: 'il-via' }, 'Vía', sV)),
+        largo ? UI.mensaje('info', 'Son ' + nf(filas.length, 0) + ' vanos: impreso sale muy largo. Filtrá por tramo o bajalo en Excel.') : null)),
+      h('article', { class: 'rd-hoja' }, Informe.membrete({ tipo: 'Listado de vanos', titulo: P.t, sub: filt.charAt(0).toUpperCase() + filt.slice(1) + ' · ' + UI.plural(vs.length, 'vano'), emite: emite }),
+        h('p', { class: 'inf-frase' }, P.d),
+        filas.length ? tabla(cols.map(function (c) { return { t: c, n: NUM[c] }; }), filas.map(function (x) {
+          return h('tr', null, celda(pq(x.v.piquete_desde, x.v.piquete_hasta), 'nw'), celda(['Tramo ' + x.v.tramo + ' · ' + Mo.VIA_C[x.v.via] + (x.v.cnum != null ? ' · cantón ' + x.v.cnum : ''), h('div', { class: 'rd-peq nw' }, 'km ' + nf(x.v.ki, 3)), x.v.ped ? h('div', { class: 'rd-peq' }, 'en verificación desde ' + UI.fecha(x.v.ped.pedido_en)) : null]),
+            x.celdas.map(function (c, j) { return celda(c, NUM[cols[j + 2]] ? 'n' : null); }));
+        })) : h('p', { class: 'rd-vacio' }, 'Ningún vano en esta lista con estos filtros.'),
+        h('p', { class: 'rd-pie' }, 'Umbrales (mm): ' + Exportar.umbrales(M.ref) + '. El estado es el actual; cada vano tiene su fecha de medición.'))].filter(Boolean));
+  }
+
+  Rutas.definir('/informes', { pantalla: indice, titulo: 'Informes', pestana: 'informes' });
+  Rutas.definir('/informes/tramo/:tramo', { pantalla: tramo, titulo: 'Informe', pestana: 'informes' });
+  Rutas.definir('/informes/listado/:clave', { pantalla: listado, titulo: 'Informe', pestana: 'informes' });
+})(window);
+
+
 </script>
 <script>/* js/app.js */
 /* =====================================================================
@@ -12874,7 +13279,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
       h('a', { href: '#/listados', class: on('listados'), 'aria-current': cur('listados') }, 'Listados'),
       h('a', { href: '#/campo', class: on('campo'), 'aria-current': cur('campo'), title: 'Verificaciones con calibre, inspecciones e intervenciones' }, 'En campo', contadorCampo()),   // c29
       op ? h('a', { href: '#/mediciones', class: on('mediciones'), 'aria-current': cur('mediciones') }, 'Mediciones') : null,   // s42: solo operadores y administradores
-      // s42 (16/10): «Informes» sale del menú hasta c12 (la ruta #/informes sigue existiendo)
+      h('a', { href: '#/informes', class: on('informes'), 'aria-current': cur('informes') }, 'Informes'),   // c12
       op ? h('a', { href: '#/trabajo', class: on('trabajo'), 'aria-current': cur('trabajo') }, 'Trabajo', contador()) : null,
       adm ? h('a', { href: '#/admin', class: on('admin'), 'aria-current': cur('admin') }, 'Administración') : null,
       h('span', { class: 'sep' }),
@@ -12904,6 +13309,7 @@ if (typeof module !== "undefined") module.exports = { CRUDO: CRUDO, leerCrudoDes
     };
     document.getElementById('hoja-items').replaceChildren.apply(document.getElementById('hoja-items'), [
       s && s.rol ? it('campo', 'En campo', '#/campo', 'verificaciones, inspecciones e intervenciones' + (estado.campo ? ' · ' + textoCampo() : '')) : null,   // c29
+      s && s.rol ? it('informes', 'Informes', '#/informes', 'para imprimir, PDF o Excel') : null,   // c12
       Conexion.puede(s, 'clasificar') ? it('mediciones', 'Mediciones', '#/mediciones') : null,   // s42: solo operadores y administradores
       adm ? it('admin', 'Administración', '#/admin') : null,
       s && s.rol ? it('ayuda', 'Ayuda', '#/ayuda', 'cómo usar la plataforma') : null,   // c32
